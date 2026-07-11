@@ -1,0 +1,88 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: dev
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      APP_ENV: dev
+      APP_SECRET: change-me-in-dotenv-local
+      DATABASE_URL: postgresql://meterly:meterly@db:5432/meterly?serverVersion=16&charset=utf8
+      MESSENGER_TRANSPORT_DSN: doctrine://default?auto_setup=1
+      RECOGNITION_SERVICE_URL: http://recognition:8000
+    depends_on:
+      db:
+        condition: service_healthy
+      recognition:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: dev
+    working_dir: /app
+    command: php bin/console messenger:consume async --time-limit=3600 --memory-limit=256M -vv
+    restart: unless-stopped
+    volumes:
+      - ./:/app
+    environment:
+      APP_ENV: dev
+      APP_SECRET: change-me-in-dotenv-local
+      DATABASE_URL: postgresql://meterly:meterly@db:5432/meterly?serverVersion=16&charset=utf8
+      MESSENGER_TRANSPORT_DSN: doctrine://default?auto_setup=1
+      RECOGNITION_SERVICE_URL: http://recognition:8000
+    depends_on:
+      db:
+        condition: service_healthy
+      recognition:
+        condition: service_healthy
+
+  web:
+    image: caddy:2.10-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./:/app:ro
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: meterly
+      POSTGRES_USER: meterly
+      POSTGRES_PASSWORD: meterly
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meterly -d meterly"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  recognition:
+    build:
+      context: ./docker/recognition-service
+      dockerfile: Dockerfile
+    working_dir: /app
+    volumes:
+      - ./docker/recognition-service:/app
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

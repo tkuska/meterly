@@ -1,0 +1,12 @@
+:80 {
+    root * /app/public
+
+    encode zstd gzip
+
+    php_fastcgi app:9000
+
+    file_server
+
+    @hidden path /.env* /composer.* /symfony.lock
+    respond @hidden 404
+}
