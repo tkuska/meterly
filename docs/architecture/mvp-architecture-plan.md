@@ -33,7 +33,7 @@ Fizyczne urzadzenie pomiarowe nalezace do uzytkownika.
 Pola kluczowe:
 
 - `id`
-- `owner`
+- `ownerId`: login uzytkownika z Symfony Security `in_memory`
 - `name`
 - `utilityType`: `WATER`, `ELECTRICITY`, `HEAT`, `GAS`
 - `serialNumber`
@@ -62,7 +62,7 @@ Logiczna grupa odczytow dla okresu albo skoordynowanego zdarzenia.
 Pola kluczowe:
 
 - `id`
-- `owner`
+- `ownerId`: login uzytkownika z Symfony Security `in_memory`
 - `name`
 - `periodStart`
 - `periodEnd`
@@ -75,7 +75,7 @@ Zapisane zdjecie zrodlowe.
 Pola kluczowe:
 
 - `id`
-- `owner`
+- `ownerId`: login uzytkownika z Symfony Security `in_memory`
 - `register`
 - `session`
 - `storagePath`
@@ -154,7 +154,7 @@ Wirtualny licznik wyliczany z komponentow.
 Pola kluczowe:
 
 - `id`
-- `owner`
+- `ownerId`: login uzytkownika z Symfony Security `in_memory`
 - `name`
 - `unit`
 - `isActive`
@@ -238,6 +238,17 @@ Python odpowiada za:
 - diagnostyke modelu.
 
 Python nie moze decydowac, czy odczyt jest oficjalny.
+
+## Uzytkownicy i ownership
+
+MVP nie przewiduje encji `User`. Uzytkownicy sa konfigurowani przez Symfony Security `in_memory`, a pola `ownerId`, `confirmedById` i podobne przechowuja login uzytkownika zwrocony przez komponent Security.
+
+Konsekwencje:
+
+- encje domenowe nie maja relacji Doctrine do uzytkownika,
+- kontrolery i serwisy aplikacyjne musza filtrowac dane po loginie aktualnego uzytkownika,
+- zmiana loginu w konfiguracji wymaga migracji albo aktualizacji danych wlascicielskich,
+- login jest identyfikatorem technicznym wlasciciela, nie tylko etykieta wyswietlana w UI.
 
 ## Serwisy aplikacyjne
 

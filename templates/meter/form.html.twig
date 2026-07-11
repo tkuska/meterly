@@ -1,0 +1,60 @@
+{% extends 'base.html.twig' %}
+
+{% set is_edit = meter is not null %}
+
+{% block title %}{{ is_edit ? 'Edycja licznika' : 'Nowy licznik' }} | Meterly{% endblock %}
+
+{% block body %}
+    <div class="d-flex flex-column flex-md-row align-items-md-start justify-content-md-between gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-teal mb-1">Licznik</p>
+            <h1 class="display-title mb-2">{{ is_edit ? 'Edycja licznika' : 'Nowy licznik' }}</h1>
+            <p class="text-secondary mb-0">Licznik fizyczny może mieć jeden lub wiele rejestrów.</p>
+        </div>
+    </div>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body p-4 p-lg-5">
+            <form method="post" action="{{ is_edit ? path('app_meter_edit', {id: meter.id}) : path('app_meter_new') }}">
+                <input type="hidden" name="_token" value="{{ csrf_token(is_edit ? 'meter_form_' ~ meter.id : 'meter_form') }}">
+
+                <div class="row g-3">
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="name">Nazwa</label>
+                        <input class="form-control" id="name" name="name" value="{{ meter ? meter.name : '' }}" required>
+                    </div>
+
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="utilityType">Medium</label>
+                        <select class="form-select" id="utilityType" name="utilityType" required>
+                            {% for type in utility_types %}
+                                <option value="{{ type.value }}" {% if meter and meter.utilityType == type %}selected{% endif %}>{{ type.value }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="serialNumber">Numer seryjny</label>
+                        <input class="form-control" id="serialNumber" name="serialNumber" value="{{ meter ? meter.serialNumber : '' }}">
+                    </div>
+
+                    {% if not is_edit %}
+                        <div class="col-12 col-md-6">
+                            <label class="form-label" for="unit">Jednostka pierwszego rejestru</label>
+                            <select class="form-select" id="unit" name="unit" required>
+                                {% for unit in meter_units %}
+                                    <option value="{{ unit.value }}" {% if default_meter_unit == unit %}selected{% endif %}>{{ unit.value }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    {% endif %}
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 mt-4">
+                    <button class="btn btn-primary" type="submit"><i class="bi {{ is_edit ? 'bi-check2' : 'bi-plus-circle' }} me-2"></i>{{ is_edit ? 'Zapisz' : 'Dodaj' }}</button>
+                    <a class="btn btn-outline-secondary" href="{{ is_edit ? path('app_meter_show', {id: meter.id}) : path('app_meter_index') }}"><i class="bi bi-x-lg me-2"></i>Anuluj</a>
+                </div>
+            </form>
+        </div>
+    </section>
+{% endblock %}

@@ -1,0 +1,104 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Zużycie | Meterly{% endblock %}
+
+{% block body %}
+    <div class="d-flex flex-column flex-md-row align-items-md-start justify-content-md-between gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-teal mb-1">Analiza</p>
+            <h1 class="display-title mb-2">Zużycie</h1>
+            <p class="text-secondary mb-0">Zużycie jest prezentowane sesjami od najnowszej sesji na górze.</p>
+        </div>
+    </div>
+
+    <section class="card border-0 shadow-sm mb-4">
+        <div class="card-body p-4">
+            <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-md-between gap-2 mb-3">
+                <div>
+                    <h2 class="h4 mb-1">Zużycie według okresów</h2>
+                    <p class="text-secondary mb-0">Kolumny to rejestry liczników, a status jest widoczny w komórce obok wartości.</p>
+                </div>
+                <span class="badge rounded-pill text-bg-light align-self-start align-self-md-center">{{ report.periodRows|length }} okres(y)</span>
+            </div>
+
+            {% if report.periodRows is empty %}
+                <div class="empty-state border rounded-3 text-center py-5">
+                    <div class="empty-icon mb-3">Z</div>
+                    <h3 class="h5">Brak danych</h3>
+                    <p class="text-secondary mb-0">Dodaj liczniki, rejestry i co najmniej dwa odczyty.</p>
+                </div>
+            {% else %}
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead class="table-light">
+                        <tr>
+                            <th>Okres</th>
+                            {% for column in report.registerColumns %}
+                                <th>
+                                    <div class="fw-semibold">{{ column.register.meter.name }}</div>
+                                    <div class="text-secondary small">{{ column.register.name }} · {{ column.register.unit.value }}</div>
+                                </th>
+                            {% endfor %}
+                            {% for column in report.calculatedMeterColumns %}
+                                <th>
+                                    <div class="fw-semibold">{{ column.calculatedMeter.name }}</div>
+                                    <div class="text-secondary small">Wirtualny · {{ column.calculatedMeter.unit.value }}</div>
+                                </th>
+                            {% endfor %}
+                        </tr>
+                        </thead>
+                        <tbody>
+                        {% for row in report.periodRows %}
+                            <tr>
+                                <td>
+                                    <div class="fw-semibold">{{ row.session.name }}</div>
+                                    <div class="text-secondary small">
+                                        {% if row.periodStart and row.periodEnd %}
+                                            {{ row.periodStart|date('Y-m-d') }} do {{ row.periodEnd|date('Y-m-d') }}
+                                        {% else %}
+                                            -
+                                        {% endif %}
+                                    </div>
+                                </td>
+                                {% for column in report.registerColumns %}
+                                    {% set cell = row.cells[column.key] ?? null %}
+                                    <td>
+                                        {% if cell %}
+                                            {% set tooltip = cell.consumption ? ('Stan licznika: ' ~ cell.previousReading.confirmedValue|format_decimal(column.register.scale) ~ ' -> ' ~ cell.currentReading.confirmedValue|format_decimal(column.register.scale)) : (cell.message ?: '-') %}
+                                            {% if cell.consumption %}
+                                                <div class="fw-semibold" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ tooltip }}">{{ cell.consumption|format_decimal(column.register.scale) }} {{ column.register.unit.value }}</div>
+                                            {% else %}
+                                                <div class="fw-semibold text-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ tooltip }}">-</div>
+                                            {% endif %}
+                                        {% else %}
+                                            <span class="text-secondary">-</span>
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
+                                {% for column in report.calculatedMeterColumns %}
+                                    {% set cell = row.calculatedCells[column.key] ?? null %}
+                                    <td>
+                                        {% if cell %}
+                                            <div class="fw-semibold {% if not cell.consumption %}text-secondary{% endif %}">
+                                                {{ cell.consumption ?: '-' }} {{ cell.consumption ? column.calculatedMeter.unit.value : '' }}
+                                            </div>
+                                        {% else %}
+                                            <span class="text-secondary">-</span>
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body p-4">
+            <p class="text-secondary mb-0">Ukryte liczniki nadal biorą udział w obliczeniach liczników wirtualnych, ale nie tworzą osobnych kolumn w tym widoku.</p>
+        </div>
+    </section>
+{% endblock %}

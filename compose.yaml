@@ -14,9 +14,31 @@ services:
       MESSENGER_TRANSPORT_DSN: doctrine://default?auto_setup=1
       RECOGNITION_SERVICE_URL: http://recognition:8000
     depends_on:
+      migrations:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       recognition:
+        condition: service_healthy
+
+  migrations:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: dev
+    working_dir: /app
+    command: sh -c "php bin/console doctrine:migrations:migrate --no-interaction"
+    restart: "no"
+    volumes:
+      - ./:/app
+    environment:
+      APP_ENV: dev
+      APP_SECRET: change-me-in-dotenv-local
+      DATABASE_URL: postgresql://meterly:meterly@db:5432/meterly?serverVersion=16&charset=utf8
+      MESSENGER_TRANSPORT_DSN: doctrine://default?auto_setup=1
+      RECOGNITION_SERVICE_URL: http://recognition:8000
+    depends_on:
+      db:
         condition: service_healthy
 
   worker:
@@ -36,6 +58,8 @@ services:
       MESSENGER_TRANSPORT_DSN: doctrine://default?auto_setup=1
       RECOGNITION_SERVICE_URL: http://recognition:8000
     depends_on:
+      migrations:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       recognition:

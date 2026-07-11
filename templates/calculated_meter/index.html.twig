@@ -1,0 +1,59 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Wirtualne liczniki | Meterly{% endblock %}
+
+{% block body %}
+    <div class="d-flex flex-column flex-md-row align-items-md-start justify-content-md-between gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-teal mb-1">Wirtualne</p>
+            <h1 class="display-title mb-2">Liczniki wirtualne</h1>
+            <p class="text-secondary mb-0">Sumy i różnice budowane z wyników sesji dla wskazanych rejestrów.</p>
+        </div>
+        <a class="btn btn-primary btn-lg align-self-start" href="{{ path('app_calculated_meter_new') }}"><i class="bi bi-plus-circle me-2"></i>Dodaj licznik wirtualny</a>
+    </div>
+
+    {% if calculated_meters is empty %}
+        <div class="card border-0 shadow-sm">
+            <div class="card-body empty-state text-center py-5">
+                <div class="empty-icon mb-3">V</div>
+                <h2 class="h4">Brak liczników wirtualnych</h2>
+                <p class="text-secondary mb-4">Dodaj licznik wirtualny oparty na sumie lub różnicy rejestrów.</p>
+                <a class="btn btn-primary" href="{{ path('app_calculated_meter_new') }}"><i class="bi bi-plus-circle me-2"></i>Dodaj licznik wirtualny</a>
+            </div>
+        </div>
+    {% else %}
+        <section class="row g-3 g-lg-4">
+            {% for calculated_meter in calculated_meters %}
+                <div class="col-12 col-md-6 col-xl-4">
+                    <article class="card h-100 border-0 shadow-sm">
+                        <div class="card-body p-4">
+                            <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+                                <div class="meter-icon">V</div>
+                                <span class="badge rounded-pill text-bg-light">{{ calculated_meter.components|length }} komponent(y)</span>
+                            </div>
+                            <h2 class="h5 text-body mb-2">{{ calculated_meter.name }}</h2>
+                            <p class="text-secondary mb-3">{{ calculated_meter.unit.value }} · {{ calculated_meter.scale }} miejsc po przecinku</p>
+                            <div class="d-flex flex-wrap gap-2 mb-3">
+                                {% if calculated_meter.isActive %}
+                                    <span class="badge text-bg-success">Aktywny</span>
+                                {% else %}
+                                    <span class="badge text-bg-secondary">Nieaktywny</span>
+                                {% endif %}
+                                {% if calculated_meter.hiddenInConsumption %}
+                                    <span class="badge text-bg-warning">Ukryty w zużyciu</span>
+                                {% endif %}
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <a class="btn btn-outline-secondary btn-sm btn-icon" href="{{ path('app_calculated_meter_edit', {id: calculated_meter.id}) }}" data-bs-toggle="tooltip" title="Edytuj licznik wirtualny" aria-label="Edytuj licznik wirtualny"><i class="bi bi-pencil-square"></i></a>
+                                <form method="post" action="{{ path('app_calculated_meter_delete', {id: calculated_meter.id}) }}" data-swal-confirm data-swal-confirm-title="Usunąć licznik wirtualny?" data-swal-confirm-text="Licznik wirtualny zostanie usunięty fizycznie." data-swal-confirm-button="Usuń">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('delete_calculated_meter_' ~ calculated_meter.id) }}">
+                                    <button class="btn btn-outline-danger btn-sm btn-icon" type="submit" data-bs-toggle="tooltip" title="Usuń licznik wirtualny" aria-label="Usuń licznik wirtualny"><i class="bi bi-trash3"></i></button>
+                                </form>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+            {% endfor %}
+        </section>
+    {% endif %}
+{% endblock %}

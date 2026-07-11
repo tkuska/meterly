@@ -1,0 +1,52 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Edycja odczytu | Meterly{% endblock %}
+
+{% block body %}
+    <div class="d-flex flex-column flex-md-row align-items-md-start justify-content-md-between gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-teal mb-1">Odczyty</p>
+            <h1 class="display-title mb-2">Edycja odczytu</h1>
+            <p class="text-secondary mb-0">{{ reading.register.meter.name }} / {{ reading.register.name }}</p>
+        </div>
+        <a class="btn btn-outline-secondary align-self-start" href="{{ path('app_reading_index') }}"><i class="bi bi-arrow-left me-2"></i>Wróć</a>
+    </div>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body p-4 p-lg-5">
+            {% if reading.recognizedValue %}
+                <div class="alert alert-info">
+                    Wynik rozpoznania maszynowego pozostanie zachowany:
+                    <strong>{{ reading.recognizedValue|format_decimal(reading.register.scale) }}</strong>
+                    {% if reading.recognizedConfidence %}
+                        <span class="text-secondary">pewność {{ reading.recognizedConfidence }}</span>
+                    {% endif %}
+                </div>
+            {% endif %}
+
+            <form method="post" action="{{ path('app_reading_edit', {id: reading.id}) }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('edit_reading_' ~ reading.id) }}">
+
+                <div class="row g-3">
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="confirmedValue">Stan licznika</label>
+                        <div class="input-group">
+                            <input class="form-control" id="confirmedValue" name="confirmedValue" inputmode="decimal" value="{{ reading.confirmedValue|format_decimal(reading.register.scale) }}" required>
+                            <span class="input-group-text">{{ reading.register.unit.value }}</span>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="measuredAt">Data pomiaru</label>
+                        <input class="form-control" id="measuredAt" name="measuredAt" type="datetime-local" value="{{ reading.measuredAt|date('Y-m-d\\TH:i') }}" required>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 mt-4">
+                    <button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-2"></i>Zapisz</button>
+                    <a class="btn btn-outline-secondary" href="{{ path('app_reading_index') }}"><i class="bi bi-x-lg me-2"></i>Anuluj</a>
+                </div>
+            </form>
+        </div>
+    </section>
+{% endblock %}

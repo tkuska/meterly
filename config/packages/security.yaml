@@ -3,7 +3,12 @@ security:
         Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'
 
     providers:
-        users_in_memory: { memory: null }
+        users_in_memory:
+            memory:
+                users:
+                    tomek:
+                        password: '$2y$13$SI9HR7VBs73O10GvkINfROhQwjpPu83rxlwaHrLKxQ2A0NyRDv316'
+                        roles: ['ROLE_USER', 'ROLE_READING_MANAGER']
 
     firewalls:
         dev:
@@ -12,8 +17,19 @@ security:
         main:
             lazy: true
             provider: users_in_memory
+            form_login:
+                login_path: app_login
+                check_path: app_login
+                default_target_path: app_meter_index
+                enable_csrf: true
+            logout:
+                path: app_logout
+                target: app_login
 
-    access_control: []
+    access_control:
+        - { path: ^/login$, roles: PUBLIC_ACCESS }
+        - { path: ^/readings, roles: ROLE_READING_MANAGER }
+        - { path: ^/, roles: ROLE_USER }
 
 when@test:
     security:

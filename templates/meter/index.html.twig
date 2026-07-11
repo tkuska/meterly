@@ -1,0 +1,66 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Liczniki | Meterly{% endblock %}
+
+{% block body %}
+    <div class="d-flex flex-column flex-md-row align-items-md-start justify-content-md-between gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-teal mb-1">Ewidencja</p>
+            <h1 class="display-title mb-2">Liczniki</h1>
+            <p class="text-secondary mb-0">Konfiguracja fizycznych liczników i ich rejestrów.</p>
+        </div>
+        <div class="d-flex flex-column flex-sm-row gap-2 align-self-start">
+            <a class="btn btn-outline-secondary btn-lg" href="{{ path('app_calculated_meter_index') }}"><i class="bi bi-calculator me-2"></i>Wirtualne liczniki</a>
+            <a class="btn btn-primary btn-lg" href="{{ path('app_meter_new') }}"><i class="bi bi-plus-circle me-2"></i>Dodaj licznik</a>
+        </div>
+    </div>
+
+    {% if meter_groups is empty %}
+        <div class="card border-0 shadow-sm">
+            <div class="card-body empty-state text-center py-5">
+                <div class="empty-icon mb-3">M</div>
+                <h2 class="h4">Brak liczników</h2>
+                <p class="text-secondary mb-4">Dodaj pierwszy licznik, a potem skonfiguruj jego rejestry.</p>
+                <a class="btn btn-primary" href="{{ path('app_meter_new') }}"><i class="bi bi-plus-circle me-2"></i>Dodaj licznik</a>
+            </div>
+        </div>
+    {% else %}
+        <ul class="nav nav-tabs mb-3" role="tablist">
+            {% for group in meter_groups %}
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link {% if loop.first %}active{% endif %}" id="meters-{{ group.utilityType.value }}-tab" data-bs-toggle="tab" data-bs-target="#meters-{{ group.utilityType.value }}" type="button" role="tab" aria-controls="meters-{{ group.utilityType.value }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">
+                        {{ group.label }}
+                    </button>
+                </li>
+            {% endfor %}
+        </ul>
+
+        <div class="tab-content">
+            {% for group in meter_groups %}
+                <div class="tab-pane fade {% if loop.first %}show active{% endif %}" id="meters-{{ group.utilityType.value }}" role="tabpanel" aria-labelledby="meters-{{ group.utilityType.value }}-tab">
+                    <section class="row g-3 g-lg-4">
+                        {% for meter in group.meters %}
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <a class="card meter-card h-100 border-0 shadow-sm text-decoration-none" href="{{ path('app_meter_show', {id: meter.id}) }}">
+                                    <div class="card-body p-4">
+                                        <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+                                            <div class="meter-icon">{{ meter.utilityType.value|slice(0, 1)|upper }}</div>
+                                            <span class="badge rounded-pill text-bg-light">{{ meter.registers|length }} rejestr(y)</span>
+                                        </div>
+                                        <h2 class="h5 text-body mb-2">{{ meter.name }}</h2>
+                                        <div class="d-flex flex-wrap gap-2">
+                                            <span class="badge text-bg-primary-subtle text-primary-emphasis">{{ meter.utilityType.value }}</span>
+                                            {% if meter.serialNumber %}
+                                                <span class="badge text-bg-secondary-subtle text-secondary-emphasis">SN {{ meter.serialNumber }}</span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </a>
+                            </div>
+                        {% endfor %}
+                    </section>
+                </div>
+            {% endfor %}
+        </div>
+    {% endif %}
+{% endblock %}

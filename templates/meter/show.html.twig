@@ -1,0 +1,168 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ meter.name }} | Meterly{% endblock %}
+
+{% block body %}
+    <div class="d-flex flex-column flex-lg-row align-items-lg-start justify-content-lg-between gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-teal mb-1">Licznik</p>
+            <h1 class="display-title mb-2">{{ meter.name }}</h1>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge text-bg-primary-subtle text-primary-emphasis">{{ meter.utilityType.value }}</span>
+                {% if meter.serialNumber %}
+                    <span class="badge text-bg-secondary-subtle text-secondary-emphasis">SN {{ meter.serialNumber }}</span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-secondary" href="{{ path('app_meter_edit', {id: meter.id}) }}"><i class="bi bi-pencil-square me-2"></i>Edytuj</a>
+            <form method="post" action="{{ path('app_meter_delete', {id: meter.id}) }}" data-swal-confirm data-swal-confirm-title="Usunąć licznik?" data-swal-confirm-text="Licznik i wszystkie powiązane rejestry zostaną usunięte." data-swal-confirm-button="Usuń">
+                <input type="hidden" name="_token" value="{{ csrf_token('delete_meter_' ~ meter.id) }}">
+                <button class="btn btn-outline-danger" type="submit"><i class="bi bi-trash3 me-2"></i>Usuń</button>
+            </form>
+        </div>
+    </div>
+
+    <section class="card border-0 shadow-sm mb-4">
+        <div class="card-body p-4">
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-md-between gap-2 mb-3">
+            <div>
+                <h2 class="h4 mb-1">Rejestry</h2>
+                <p class="text-secondary mb-0">Kanały pomiarowe tego licznika.</p>
+            </div>
+            <span class="badge rounded-pill text-bg-light align-self-start align-self-md-center">{{ meter.registers|length }} pozycji</span>
+        </div>
+
+        {% if meter.registers is empty %}
+            <div class="empty-state border rounded-3 text-center py-5">
+                <div class="empty-icon mb-3">R</div>
+                <h3 class="h5">Brak rejestrów</h3>
+                <p class="text-secondary mb-0">Dodaj pierwszy rejestr poniżej.</p>
+            </div>
+        {% else %}
+            <div class="table-responsive register-table">
+                <table class="table align-middle mb-0">
+                    <thead class="table-light">
+                    <tr>
+                        <th>Nazwa</th>
+                        <th>Jednostka</th>
+                        <th>Skala</th>
+                        <th>Typ</th>
+                        <th>Zużycie</th>
+                        <th>Status</th>
+                        <th>Akcje</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for register in meter.registers %}
+                        <tr>
+                            <td>
+                                <input class="form-control" form="edit-register-{{ register.id }}" name="name" value="{{ register.name }}" required>
+                            </td>
+                            <td>
+                                <select class="form-select register-unit" form="edit-register-{{ register.id }}" name="unit" required>
+                                    {% for unit in meter_units %}
+                                        <option value="{{ unit.value }}" {% if register.unit == unit %}selected{% endif %}>{{ unit.value }}</option>
+                                    {% endfor %}
+                                </select>
+                            </td>
+                            <td><input class="form-control register-scale" form="edit-register-{{ register.id }}" name="scale" type="number" min="0" max="6" value="{{ register.scale }}" required></td>
+                            <td>
+                                <select class="form-select register-kind" form="edit-register-{{ register.id }}" name="kind" required>
+                                    {% for kind in register_kinds %}
+                                        <option value="{{ kind.value }}" {% if register.kind == kind %}selected{% endif %}>{{ kind.value }}</option>
+                                    {% endfor %}
+                                </select>
+                            </td>
+                            <td>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" form="edit-register-{{ register.id }}" type="checkbox" role="switch" name="isHiddenInConsumption" value="1" id="hidden-{{ register.id }}" {% if register.hiddenInConsumption %}checked{% endif %}>
+                                    <label class="form-check-label" for="hidden-{{ register.id }}">Ukryty</label>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" form="edit-register-{{ register.id }}" type="checkbox" role="switch" name="isActive" value="1" id="active-{{ register.id }}" {% if register.active %}checked{% endif %}>
+                                    <label class="form-check-label" for="active-{{ register.id }}">Aktywny</label>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="d-flex flex-wrap gap-2">
+                                <form id="edit-register-{{ register.id }}" class="inline-form" method="post" action="{{ path('app_meter_register_edit', {meterId: meter.id, registerId: register.id}) }}">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('edit_register_' ~ register.id) }}">
+                                </form>
+                                <button class="btn btn-outline-secondary btn-sm btn-icon" form="edit-register-{{ register.id }}" type="submit" data-bs-toggle="tooltip" title="Zapisz zmiany" aria-label="Zapisz zmiany"><i class="bi bi-check-lg"></i></button>
+
+                                <form method="post" action="{{ path('app_meter_register_delete', {meterId: meter.id, registerId: register.id}) }}" data-swal-confirm data-swal-confirm-title="Usunąć rejestr?" data-swal-confirm-text="Rejestr zostanie usunięty fizycznie." data-swal-confirm-button="Usuń">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('delete_register_' ~ register.id) }}">
+                                    <button class="btn btn-outline-danger btn-sm btn-icon" type="submit" data-bs-toggle="tooltip" title="Usuń rejestr" aria-label="Usuń rejestr"><i class="bi bi-trash3"></i></button>
+                                </form>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body p-4">
+                <h2 class="h4 mb-3">Dodaj rejestr</h2>
+        <form method="post" action="{{ path('app_meter_register_new', {id: meter.id}) }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('register_form_' ~ meter.id) }}">
+
+            <div class="row g-3">
+                <div class="col-12 col-md-6 col-xl-3">
+                    <label class="form-label" for="register-name">Nazwa</label>
+                    <input class="form-control" id="register-name" name="name" placeholder="Główny" required>
+                </div>
+
+                <div class="col-12 col-md-6 col-xl-3">
+                    <label class="form-label" for="register-unit">Jednostka</label>
+                    <select class="form-select" id="register-unit" name="unit" required>
+                        {% for unit in meter_units %}
+                            <option value="{{ unit.value }}">{{ unit.value }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-12 col-md-6 col-xl-3">
+                    <label class="form-label" for="register-scale">Miejsca po przecinku</label>
+                    <input class="form-control" id="register-scale" name="scale" type="number" min="0" max="6" value="3" required>
+                </div>
+
+                <div class="col-12 col-md-6 col-xl-3">
+                    <label class="form-label" for="register-kind">Typ</label>
+                    <select class="form-select" id="register-kind" name="kind" required>
+                        {% for kind in register_kinds %}
+                            <option value="{{ kind.value }}">{{ kind.value }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-12 col-md-6 col-xl-3">
+                    <label class="form-label d-block" for="register-hidden">Zużycie</label>
+                    <div class="form-check form-switch mt-2">
+                        <input class="form-check-input" id="register-hidden" name="isHiddenInConsumption" type="checkbox" role="switch" value="1">
+                        <label class="form-check-label" for="register-hidden">Ukryty w zużyciu</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-4">
+                <button class="btn btn-primary" type="submit"><i class="bi bi-plus-circle me-2"></i>Dodaj rejestr</button>
+            </div>
+        </form>
+        </div>
+    </section>
+
+    {% if meter.registers is not empty and is_granted('ROLE_READING_MANAGER') %}
+        <div class="alert alert-info mt-4 shadow-sm">
+            Odczyty są teraz osobną sekcją aplikacji.
+            <a class="alert-link" href="{{ path('app_reading_index') }}">Przejdź do odczytów</a>.
+        </div>
+    {% endif %}
+{% endblock %}
