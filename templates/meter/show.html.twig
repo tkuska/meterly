@@ -88,15 +88,15 @@
                             </td>
                             <td>
                                 <div class="d-flex flex-wrap gap-2">
-                                <form id="edit-register-{{ register.id }}" class="inline-form" method="post" action="{{ path('app_meter_register_edit', {meterId: meter.id, registerId: register.id}) }}">
-                                    <input type="hidden" name="_token" value="{{ csrf_token('edit_register_' ~ register.id) }}">
-                                </form>
-                                <button class="btn btn-outline-secondary btn-sm btn-icon" form="edit-register-{{ register.id }}" type="submit" data-bs-toggle="tooltip" title="Zapisz zmiany" aria-label="Zapisz zmiany"><i class="bi bi-check-lg"></i></button>
+                                    <form id="edit-register-{{ register.id }}" class="inline-form" method="post" action="{{ path('app_meter_register_edit', {meterId: meter.id, registerId: register.id}) }}">
+                                        <input type="hidden" name="_token" value="{{ csrf_token('edit_register_' ~ register.id) }}">
+                                    </form>
+                                    <button class="btn btn-outline-secondary btn-sm btn-icon" form="edit-register-{{ register.id }}" type="submit" data-bs-toggle="tooltip" title="Zapisz zmiany" aria-label="Zapisz zmiany"><i class="bi bi-check-lg"></i></button>
 
-                                <form method="post" action="{{ path('app_meter_register_delete', {meterId: meter.id, registerId: register.id}) }}" data-swal-confirm data-swal-confirm-title="Usunąć rejestr?" data-swal-confirm-text="Rejestr zostanie usunięty fizycznie." data-swal-confirm-button="Usuń">
-                                    <input type="hidden" name="_token" value="{{ csrf_token('delete_register_' ~ register.id) }}">
-                                    <button class="btn btn-outline-danger btn-sm btn-icon" type="submit" data-bs-toggle="tooltip" title="Usuń rejestr" aria-label="Usuń rejestr"><i class="bi bi-trash3"></i></button>
-                                </form>
+                                    <form method="post" action="{{ path('app_meter_register_delete', {meterId: meter.id, registerId: register.id}) }}" data-swal-confirm data-swal-confirm-title="Usunąć rejestr?" data-swal-confirm-text="Rejestr zostanie usunięty fizycznie." data-swal-confirm-button="Usuń">
+                                        <input type="hidden" name="_token" value="{{ csrf_token('delete_register_' ~ register.id) }}">
+                                        <button class="btn btn-outline-danger btn-sm btn-icon" type="submit" data-bs-toggle="tooltip" title="Usuń rejestr" aria-label="Usuń rejestr"><i class="bi bi-trash3"></i></button>
+                                    </form>
                                 </div>
                             </td>
                         </tr>

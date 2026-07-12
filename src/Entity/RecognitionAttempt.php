@@ -83,6 +83,34 @@ final class RecognitionAttempt
         return $this->status;
     }
 
+    public function getProvider(): ?string
+    {
+        return $this->provider;
+    }
+
+    public function getModelName(): ?string
+    {
+        return $this->modelName;
+    }
+
+    public function getModelVersion(): ?string
+    {
+        return $this->modelVersion;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getRawResult(): ?array
+    {
+        return $this->rawResult;
+    }
+
+    public function getErrorMessage(): ?string
+    {
+        return $this->errorMessage;
+    }
+
     public function markProcessing(): void
     {
         $this->status = RecognitionAttemptStatus::Processing;

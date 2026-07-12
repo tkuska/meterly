@@ -101,6 +101,11 @@ final class MeterReading
         return $this->photo;
     }
 
+    public function getRecognitionCandidate(): ?RecognitionCandidate
+    {
+        return $this->recognitionCandidate;
+    }
+
     public function getStatus(): MeterReadingStatus
     {
         return $this->status;

@@ -14,6 +14,15 @@
 
     <section class="card border-0 shadow-sm">
         <div class="card-body p-4 p-lg-5">
+            {% set suggested_value = reading.confirmedValue ?? reading.recognizedValue ?? '' %}
+            {% set form_value = form_values|default({}) %}
+            {% set form_error = form_errors|default({}) %}
+            {% if reading.photo %}
+                <div class="mb-4">
+                    <p class="text-uppercase small fw-bold text-teal mb-2">Zdjęcie</p>
+                    <img class="img-fluid rounded-3 border" src="{{ asset(reading.photo.storagePath) }}" alt="Zdjęcie licznika">
+                </div>
+            {% endif %}
             {% if reading.recognizedValue %}
                 <div class="alert alert-info">
                     Wynik rozpoznania maszynowego pozostanie zachowany:
@@ -31,14 +40,17 @@
                     <div class="col-12 col-md-6">
                         <label class="form-label" for="confirmedValue">Stan licznika</label>
                         <div class="input-group">
-                            <input class="form-control" id="confirmedValue" name="confirmedValue" inputmode="decimal" value="{{ reading.confirmedValue|format_decimal(reading.register.scale) }}" required>
+                            <input class="form-control {% if form_error.confirmedValue is defined %}is-invalid{% endif %}" id="confirmedValue" name="confirmedValue" inputmode="decimal" pattern="[0-9]+([,.][0-9]{1,6})?" title="Podaj liczbę, np. 1474 albo 1474,125" value="{{ form_value.confirmedValue|default(suggested_value ? suggested_value|format_decimal(reading.register.scale) : '') }}" required>
                             <span class="input-group-text">{{ reading.register.unit.value }}</span>
                         </div>
+                        {% if form_error.confirmedValue is defined %}
+                            <div class="invalid-feedback d-block">{{ form_error.confirmedValue|first }}</div>
+                        {% endif %}
                     </div>
 
                     <div class="col-12 col-md-6">
                         <label class="form-label" for="measuredAt">Data pomiaru</label>
-                        <input class="form-control" id="measuredAt" name="measuredAt" type="datetime-local" value="{{ reading.measuredAt|date('Y-m-d\\TH:i') }}" required>
+                        <input class="form-control" id="measuredAt" name="measuredAt" type="datetime-local" value="{{ form_value.measuredAt|default(reading.measuredAt|date('Y-m-d\\TH:i')) }}" required>
                     </div>
                 </div>
 

@@ -1,11 +1,16 @@
 FROM php:8.4-fpm-alpine AS base
 
 RUN apk add --no-cache \
+        freetype-dev \
         icu-dev \
+        libjpeg-turbo-dev \
+        libpng-dev \
         libzip-dev \
         postgresql-dev \
         $PHPIZE_DEPS \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" \
+        gd \
         intl \
         opcache \
         pdo_pgsql \
@@ -13,8 +18,11 @@ RUN apk add --no-cache \
     && apk del $PHPIZE_DEPS
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY docker/php/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
 
 WORKDIR /app
+ENTRYPOINT ["entrypoint.sh"]
 
 FROM base AS dev
 

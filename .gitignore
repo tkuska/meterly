@@ -16,3 +16,4 @@
 /assets/vendor/
 ###< symfony/asset-mapper ###
 /vendor/
+/public/uploads/

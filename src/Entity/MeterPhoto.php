@@ -45,6 +45,18 @@ final class MeterPhoto
     #[ORM\Column]
     private \DateTimeImmutable $uploadedAt;
 
+    #[ORM\Column(nullable: true)]
+    private ?int $recognitionAreaLeft = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $recognitionAreaTop = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $recognitionAreaWidth = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $recognitionAreaHeight = null;
+
     /**
      * @var Collection<int, RecognitionAttempt>
      */
@@ -59,6 +71,10 @@ final class MeterPhoto
         string $mimeType,
         int $size,
         string $sha256,
+        ?int $recognitionAreaLeft = null,
+        ?int $recognitionAreaTop = null,
+        ?int $recognitionAreaWidth = null,
+        ?int $recognitionAreaHeight = null,
     ) {
         $this->ownerId = $ownerId;
         $this->register = $register;
@@ -67,6 +83,10 @@ final class MeterPhoto
         $this->mimeType = $mimeType;
         $this->size = $size;
         $this->sha256 = $sha256;
+        $this->recognitionAreaLeft = $recognitionAreaLeft;
+        $this->recognitionAreaTop = $recognitionAreaTop;
+        $this->recognitionAreaWidth = $recognitionAreaWidth;
+        $this->recognitionAreaHeight = $recognitionAreaHeight;
         $this->uploadedAt = new \DateTimeImmutable();
         $this->recognitionAttempts = new ArrayCollection();
     }
@@ -114,5 +134,33 @@ final class MeterPhoto
     public function getUploadedAt(): \DateTimeImmutable
     {
         return $this->uploadedAt;
+    }
+
+    public function getRecognitionAreaLeft(): ?int
+    {
+        return $this->recognitionAreaLeft;
+    }
+
+    public function getRecognitionAreaTop(): ?int
+    {
+        return $this->recognitionAreaTop;
+    }
+
+    public function getRecognitionAreaWidth(): ?int
+    {
+        return $this->recognitionAreaWidth;
+    }
+
+    public function getRecognitionAreaHeight(): ?int
+    {
+        return $this->recognitionAreaHeight;
+    }
+
+    public function hasRecognitionArea(): bool
+    {
+        return $this->recognitionAreaLeft !== null
+            && $this->recognitionAreaTop !== null
+            && $this->recognitionAreaWidth !== null
+            && $this->recognitionAreaHeight !== null;
     }
 }

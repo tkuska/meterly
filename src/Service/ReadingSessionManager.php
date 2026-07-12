@@ -51,7 +51,7 @@ final class ReadingSessionManager
         return $existing;
     }
 
-    public function attachReadingToSession(MeterReading $reading, string $ownerId): ReadingSession
+    public function attachReadingToSession(MeterReading $reading, string $ownerId, bool $autoCloseIfComplete = true): ReadingSession
     {
         $session = $this->ensureOpenSession($ownerId);
 
@@ -62,13 +62,15 @@ final class ReadingSessionManager
         $register = $reading->getRegister();
 
         if ($this->sessionHasReadingForRegister($session, $register)) {
-            throw new BadRequestHttpException('Dla tego rejestru w tej sesji istnieje już odczyt.');
+            throw new DuplicateReadingInSessionException();
         }
 
         $reading->assignSession($session);
         $this->entityManager->persist($reading);
 
-        $this->closeIfComplete($session, 1);
+        if ($autoCloseIfComplete) {
+            $this->closeIfComplete($session, 1);
+        }
 
         return $session;
     }
@@ -84,6 +86,23 @@ final class ReadingSessionManager
         if ($this->sessionReadingCount($session) === 0) {
             $this->entityManager->remove($session);
 
+            return null;
+        }
+
+        $this->closeAsIncompleteOrComplete($session);
+
+        return $session;
+    }
+
+    public function closeOpenSessionIfComplete(string $ownerId): ?ReadingSession
+    {
+        $session = $this->getOpenSession($ownerId);
+
+        if (!$session instanceof ReadingSession) {
+            return null;
+        }
+
+        if ($this->sessionReadingCount($session) < $session->getExpectedReadingCount()) {
             return null;
         }
 

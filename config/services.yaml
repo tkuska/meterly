@@ -7,3 +7,5 @@ services:
 
     App\:
         resource: '../src/'
+
+    App\Service\Recognition\MeterReadingRecognizerInterface: '@App\Service\Recognition\PythonMeterReadingRecognizer'
