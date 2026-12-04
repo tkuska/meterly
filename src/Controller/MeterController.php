@@ -9,6 +9,8 @@ use App\Entity\MeterRegister;
 use App\Enum\MeterRegisterKind;
 use App\Enum\MeterUnit;
 use App\Enum\UtilityType;
+use App\Form\MeterFormType;
+use App\Form\Model\MeterFormModel;
 use App\Service\UtilityTypeGrouping;
 use App\Service\ReadingSessionManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -45,24 +47,29 @@ final class MeterController extends AbstractController
     #[Route('/new', name: 'app_meter_new', methods: ['GET', 'POST'])]
     public function new(Request $request, EntityManagerInterface $entityManager): Response
     {
-        if ($request->isMethod('POST')) {
-            $this->denyUnlessValidCsrf('meter_form', (string) $request->request->get('_token'));
+        $model = new MeterFormModel();
+        $form = $this->createForm(MeterFormType::class, $model, [
+            'action' => $this->generateUrl('app_meter_new'),
+            'include_initial_register' => true,
+            'csrf_token_id' => 'meter_form',
+        ]);
+        $form->handleRequest($request);
 
-            $utilityType = $this->utilityType($request);
+        if ($form->isSubmitted() && $form->isValid()) {
             $meter = new Meter(
                 $this->ownerId(),
-                $this->requiredString($request, 'name'),
-                $utilityType,
+                $model->name,
+                $model->utilityType,
             );
-            $meter->setSerialNumber($this->nullableString($request, 'serialNumber'));
+            $meter->setSerialNumber($model->serialNumber);
 
             $register = new MeterRegister(
                 $meter,
                 'Główny',
-                $this->meterUnit($request, $utilityType),
+                $model->unit,
                 3,
                 MeterRegisterKind::General,
-                $request->request->getBoolean('isHiddenInConsumption'),
+                $model->isHiddenInConsumption,
             );
             $meter->addRegister($register);
 
@@ -79,9 +86,7 @@ final class MeterController extends AbstractController
 
         return $this->render('meter/form.html.twig', [
             'meter' => null,
-            'utility_types' => UtilityType::cases(),
-            'meter_units' => MeterUnit::cases(),
-            'default_meter_unit' => MeterUnit::CubicMeter,
+            'form' => $form->createView(),
         ]);
     }
 
@@ -102,13 +107,18 @@ final class MeterController extends AbstractController
     {
         $this->denyUnlessOwner($meter);
 
-        if ($request->isMethod('POST')) {
-            $this->denyUnlessValidCsrf('meter_form_'.$meter->getId(), (string) $request->request->get('_token'));
+        $model = MeterFormModel::fromMeter($meter);
+        $form = $this->createForm(MeterFormType::class, $model, [
+            'action' => $this->generateUrl('app_meter_edit', ['id' => $meter->getId()]),
+            'csrf_token_id' => 'meter_form_'.$meter->getId(),
+        ]);
+        $form->handleRequest($request);
 
+        if ($form->isSubmitted() && $form->isValid()) {
             $meter->updateDetails(
-                $this->requiredString($request, 'name'),
-                $this->utilityType($request),
-                $this->nullableString($request, 'serialNumber'),
+                $model->name,
+                $model->utilityType,
+                $model->serialNumber,
             );
             $entityManager->flush();
 
@@ -119,8 +129,7 @@ final class MeterController extends AbstractController
 
         return $this->render('meter/form.html.twig', [
             'meter' => $meter,
-            'utility_types' => UtilityType::cases(),
-            'meter_units' => MeterUnit::cases(),
+            'form' => $form->createView(),
         ]);
     }
 

@@ -14,9 +14,6 @@
 
     <section class="card border-0 shadow-sm">
         <div class="card-body p-4 p-lg-5">
-            {% set suggested_value = reading.confirmedValue ?? reading.recognizedValue ?? '' %}
-            {% set form_value = form_values|default({}) %}
-            {% set form_error = form_errors|default({}) %}
             {% if reading.photo %}
                 <div class="mb-4">
                     <p class="text-uppercase small fw-bold text-teal mb-2">Zdjęcie</p>
@@ -33,24 +30,25 @@
                 </div>
             {% endif %}
 
-            <form method="post" action="{{ path('app_reading_edit', {id: reading.id}) }}">
-                <input type="hidden" name="_token" value="{{ csrf_token('edit_reading_' ~ reading.id) }}">
+            {{ form_start(form) }}
+                {{ form_errors(form) }}
 
                 <div class="row g-3">
                     <div class="col-12 col-md-6">
-                        <label class="form-label" for="confirmedValue">Stan licznika</label>
+                        {{ form_label(form.confirmedValue) }}
                         <div class="input-group">
-                            <input class="form-control {% if form_error.confirmedValue is defined %}is-invalid{% endif %}" id="confirmedValue" name="confirmedValue" inputmode="decimal" pattern="[0-9]+([,.][0-9]{1,6})?" title="Podaj liczbę, np. 1474 albo 1474,125" value="{{ form_value.confirmedValue|default(suggested_value ? suggested_value|format_decimal(reading.register.scale) : '') }}" required>
+                            {{ form_widget(form.confirmedValue, {
+                                attr: {
+                                    class: 'form-control' ~ (form.confirmedValue.vars.valid ? '' : ' is-invalid')
+                                }
+                            }) }}
                             <span class="input-group-text">{{ reading.register.unit.value }}</span>
                         </div>
-                        {% if form_error.confirmedValue is defined %}
-                            <div class="invalid-feedback d-block">{{ form_error.confirmedValue|first }}</div>
-                        {% endif %}
+                        {{ form_errors(form.confirmedValue) }}
                     </div>
 
                     <div class="col-12 col-md-6">
-                        <label class="form-label" for="measuredAt">Data pomiaru</label>
-                        <input class="form-control" id="measuredAt" name="measuredAt" type="datetime-local" value="{{ form_value.measuredAt|default(reading.measuredAt|date('Y-m-d\\TH:i')) }}" required>
+                        {{ form_row(form.measuredAt) }}
                     </div>
                 </div>
 
@@ -58,7 +56,7 @@
                     <button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-2"></i>Zapisz</button>
                     <a class="btn btn-outline-secondary" href="{{ path('app_reading_index') }}"><i class="bi bi-x-lg me-2"></i>Anuluj</a>
                 </div>
-            </form>
+            {{ form_end(form) }}
         </div>
     </section>
 {% endblock %}

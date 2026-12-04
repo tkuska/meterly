@@ -15,47 +15,42 @@
 
     <section class="card border-0 shadow-sm">
         <div class="card-body p-4 p-lg-5">
-            <form method="post" action="{{ is_edit ? path('app_calculated_meter_edit', {id: calculated_meter.id}) : path('app_calculated_meter_new') }}">
-                <input type="hidden" name="_token" value="{{ csrf_token(is_edit ? 'calculated_meter_form_' ~ calculated_meter.id : 'calculated_meter_form') }}">
+            {{ form_start(form) }}
+                {{ form_errors(form) }}
 
                 <div class="row g-3 mb-3">
                     <div class="col-12 col-md-6">
-                        <label class="form-label" for="name">Nazwa</label>
-                        <input class="form-control" id="name" name="name" value="{{ form_name|default(calculated_meter ? calculated_meter.name : '') }}" required>
+                        {{ form_row(form.name) }}
                     </div>
 
                     <div class="col-12 col-md-3">
-                        <label class="form-label" for="unit">Jednostka</label>
-                        <select class="form-select" id="unit" name="unit" required>
-                            {% for unit in meter_units %}
-                                <option value="{{ unit.value }}" {% if form_unit|default(calculated_meter ? calculated_meter.unit.value : '') == unit.value %}selected{% endif %}>{{ unit.value }}</option>
-                            {% endfor %}
-                        </select>
+                        {{ form_row(form.unit) }}
                     </div>
 
                     <div class="col-12 col-md-3">
-                        <label class="form-label" for="scale">Miejsca po przecinku</label>
-                        <input class="form-control" id="scale" name="scale" type="number" min="0" max="6" value="{{ form_scale|default(calculated_meter ? calculated_meter.scale : 3) }}" required>
+                        {{ form_row(form.scale) }}
                     </div>
                 </div>
 
                 <div class="row g-3 mb-3">
                     <div class="col-12 col-md-3">
-                        <label class="form-label d-block" for="isHiddenInConsumption">Zużycie</label>
+                        <label class="form-label d-block">Zużycie</label>
                         <div class="form-check form-switch mt-2">
-                            <input class="form-check-input" type="checkbox" role="switch" id="isHiddenInConsumption" name="isHiddenInConsumption" value="1" {% if form_is_hidden_in_consumption|default(calculated_meter ? calculated_meter.hiddenInConsumption : false) %}checked{% endif %}>
-                            <label class="form-check-label" for="isHiddenInConsumption">Ukryty w zużyciu</label>
+                            {{ form_widget(form.isHiddenInConsumption) }}
+                            {{ form_label(form.isHiddenInConsumption) }}
+                            {{ form_errors(form.isHiddenInConsumption) }}
                         </div>
                     </div>
                 </div>
 
-                {% if is_edit %}
+                {% if form.isActive is defined %}
                     <div class="row g-3 mb-3">
                         <div class="col-12 col-md-3">
-                            <label class="form-label d-block" for="isActive">Status</label>
+                            <label class="form-label d-block">Status</label>
                             <div class="form-check form-switch mt-2">
-                                <input class="form-check-input" type="checkbox" role="switch" id="isActive" name="isActive" value="1" {% if form_is_active|default(calculated_meter.isActive) %}checked{% endif %}>
-                                <label class="form-check-label" for="isActive">Aktywny</label>
+                                {{ form_widget(form.isActive) }}
+                                {{ form_label(form.isActive) }}
+                                {{ form_errors(form.isActive) }}
                             </div>
                         </div>
                     </div>
@@ -63,39 +58,25 @@
 
                 <div class="row g-3">
                     <div class="col-12 col-lg-6">
-                        <label class="form-label" for="positiveSourceIds">Źródła dodatnie</label>
-                        <select class="form-select {% if form_errors.positiveSourceIds is defined %}is-invalid{% endif %}" id="positiveSourceIds" name="positiveSourceIds[]" multiple size="8" required>
-                            {% for group in meter_groups %}
-                                <optgroup label="{{ group.label }}">
-                                    {% for meter in group.meters %}
-                                        {% for register in meter.registers %}
-                                            <option value="{{ register.id }}" {% if register.id in selected_positive_ids|default([]) %}selected{% endif %}>{{ meter.name }} / {{ register.name }} ({{ register.unit.value }})</option>
-                                        {% endfor %}
-                                    {% endfor %}
-                                </optgroup>
-                            {% endfor %}
-                        </select>
-                        {% if form_errors.positiveSourceIds is defined %}
-                            <div class="invalid-feedback d-block">{{ form_errors.positiveSourceIds|first }}</div>
-                        {% endif %}
+                        {{ form_label(form.positiveSourceIds) }}
+                        {{ form_widget(form.positiveSourceIds, {
+                            attr: {
+                                class: 'form-select' ~ (form.positiveSourceIds.vars.valid ? '' : ' is-invalid'),
+                                size: 8
+                            }
+                        }) }}
+                        {{ form_errors(form.positiveSourceIds) }}
                     </div>
 
                     <div class="col-12 col-lg-6">
-                        <label class="form-label" for="negativeSourceIds">Źródła ujemne</label>
-                        <select class="form-select {% if form_errors.negativeSourceIds is defined %}is-invalid{% endif %}" id="negativeSourceIds" name="negativeSourceIds[]" multiple size="8">
-                            {% for group in meter_groups %}
-                                <optgroup label="{{ group.label }}">
-                                    {% for meter in group.meters %}
-                                        {% for register in meter.registers %}
-                                            <option value="{{ register.id }}" {% if register.id in selected_negative_ids|default([]) %}selected{% endif %}>{{ meter.name }} / {{ register.name }} ({{ register.unit.value }})</option>
-                                        {% endfor %}
-                                    {% endfor %}
-                                </optgroup>
-                            {% endfor %}
-                        </select>
-                        {% if form_errors.negativeSourceIds is defined %}
-                            <div class="invalid-feedback d-block">{{ form_errors.negativeSourceIds|first }}</div>
-                        {% endif %}
+                        {{ form_label(form.negativeSourceIds) }}
+                        {{ form_widget(form.negativeSourceIds, {
+                            attr: {
+                                class: 'form-select' ~ (form.negativeSourceIds.vars.valid ? '' : ' is-invalid'),
+                                size: 8
+                            }
+                        }) }}
+                        {{ form_errors(form.negativeSourceIds) }}
                     </div>
                 </div>
 
@@ -103,7 +84,7 @@
                     <button class="btn btn-primary" type="submit"><i class="bi {{ is_edit ? 'bi-check2' : 'bi-plus-circle' }} me-2"></i>{{ is_edit ? 'Zapisz' : 'Dodaj' }}</button>
                     <a class="btn btn-outline-secondary" href="{{ path('app_calculated_meter_index') }}"><i class="bi bi-x-lg me-2"></i>Anuluj</a>
                 </div>
-            </form>
+            {{ form_end(form) }}
         </div>
     </section>
 {% endblock %}

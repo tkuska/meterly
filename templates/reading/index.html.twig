@@ -170,21 +170,19 @@
                                                 <span class="badge text-bg-light">{{ register.readings|length }} odczyt(y)</span>
                                             </div>
 
-                                            {% set reading_form_value = reading_form_values[register.id] ?? {} %}
-                                            {% set reading_form_error = reading_form_errors[register.id] ?? {} %}
-                                            {% set photo_form_value = photo_form_values[register.id] ?? {} %}
-                                            {% set photo_form_error = photo_form_errors[register.id] ?? {} %}
-                                            {% set measured_at_value = reading_form_value.measuredAt|default('') %}
-                                            {% if measured_at_value == '' %}
-                                                {% set measured_at_value = 'now'|date('Y-m-d\\TH:i') %}
-                                            {% endif %}
+                                            {% set reading_form = reading_forms[register.id] %}
+                                            {% set photo_form = photo_forms[register.id] %}
 
-                                            <form class="border rounded-3 p-3 mb-3 bg-light-subtle" method="post" action="{{ path('app_reading_photo_new', {registerId: register.id}) }}" enctype="multipart/form-data" data-photo-crop-editor>
-                                                <input type="hidden" name="_token" value="{{ csrf_token('reading_photo_' ~ register.id) }}">
-                                                <input type="hidden" name="cropLeft" value="{{ photo_form_value.cropLeft|default('0') }}" data-photo-crop-input="left">
-                                                <input type="hidden" name="cropTop" value="{{ photo_form_value.cropTop|default('0') }}" data-photo-crop-input="top">
-                                                <input type="hidden" name="cropWidth" value="{{ photo_form_value.cropWidth|default('10000') }}" data-photo-crop-input="width">
-                                                <input type="hidden" name="cropHeight" value="{{ photo_form_value.cropHeight|default('10000') }}" data-photo-crop-input="height">
+                                            {{ form_start(photo_form, {
+                                                attr: {
+                                                    class: 'border rounded-3 p-3 mb-3 bg-light-subtle',
+                                                    'data-photo-crop-editor': ''
+                                                }
+                                            }) }}
+                                                {{ form_widget(photo_form.cropLeft) }}
+                                                {{ form_widget(photo_form.cropTop) }}
+                                                {{ form_widget(photo_form.cropWidth) }}
+                                                {{ form_widget(photo_form.cropHeight) }}
                                                 <div class="border rounded-3 p-3 mb-3 bg-white">
                                                     <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
                                                         <div>
@@ -194,11 +192,20 @@
                                                     </div>
                                                     <div class="row g-3 align-items-end">
                                                         <div class="col-12 col-lg-8">
-                                                            <label class="form-label" for="reading-photo-{{ register.id }}">Zdjęcie</label>
-                                                            <input class="form-control {% if photo_form_error.photo is defined %}is-invalid{% endif %}" id="reading-photo-{{ register.id }}" name="photo" type="file" accept="image/*" capture="environment" required data-photo-crop-file>
-                                                            {% if photo_form_error.photo is defined %}
-                                                                <div class="invalid-feedback d-block">{{ photo_form_error.photo|first }}</div>
-                                                            {% endif %}
+                                                            {{ form_label(photo_form.photo, null, {
+                                                                id: 'reading-photo-' ~ register.id,
+                                                                label_attr: {class: 'form-label'}
+                                                            }) }}
+                                                            {{ form_widget(photo_form.photo, {
+                                                                attr: {
+                                                                    id: 'reading-photo-' ~ register.id,
+                                                                    class: 'form-control' ~ (photo_form.photo.vars.valid ? '' : ' is-invalid'),
+                                                                    accept: 'image/*',
+                                                                    capture: 'environment',
+                                                                    'data-photo-crop-file': ''
+                                                                }
+                                                            }) }}
+                                                            {{ form_errors(photo_form.photo) }}
                                                         </div>
 
                                                         <div class="col-12 col-lg-4 d-grid">
@@ -216,32 +223,50 @@
                                                         <div class="small text-secondary mt-2">Przeciągnij po podglądzie, aby wyznaczyć obszar odczytu dla tego zdjęcia.</div>
                                                     </div>
                                                 </div>
-                                            </form>
+                                            {{ form_end(photo_form) }}
 
-                                            <form class="border rounded-3 p-3 mb-3 bg-light-subtle" method="post" action="{{ path('app_reading_new', {registerId: register.id}) }}">
-                                                <input type="hidden" name="_token" value="{{ csrf_token('reading_form_' ~ register.id) }}">
+                                            {{ form_start(reading_form, {
+                                                attr: {
+                                                    class: 'border rounded-3 p-3 mb-3 bg-light-subtle'
+                                                }
+                                            }) }}
                                                 <div class="row g-3 align-items-end">
                                                     <div class="col-12 col-sm-5">
-                                                        <label class="form-label" for="reading-value-{{ register.id }}">Stan licznika</label>
+                                                        {{ form_label(reading_form.confirmedValue, null, {
+                                                            id: 'reading-value-' ~ register.id,
+                                                            label_attr: {class: 'form-label'}
+                                                        }) }}
                                                         <div class="input-group">
-                                                            <input class="form-control {% if reading_form_error.confirmedValue is defined %}is-invalid{% endif %}" id="reading-value-{{ register.id }}" name="confirmedValue" inputmode="decimal" pattern="[0-9]+([,.][0-9]{1,6})?" title="Podaj liczbę, np. 1474 albo 1474,125" value="{{ reading_form_value.confirmedValue|default('') }}" required>
+                                                            {{ form_widget(reading_form.confirmedValue, {
+                                                                attr: {
+                                                                    id: 'reading-value-' ~ register.id,
+                                                                    class: 'form-control' ~ (reading_form.confirmedValue.vars.valid ? '' : ' is-invalid')
+                                                                }
+                                                            }) }}
                                                             <span class="input-group-text">{{ register.unit.value }}</span>
                                                         </div>
-                                                        {% if reading_form_error.confirmedValue is defined %}
-                                                            <div class="invalid-feedback d-block">{{ reading_form_error.confirmedValue|first }}</div>
-                                                        {% endif %}
+                                                        {{ form_errors(reading_form.confirmedValue) }}
                                                     </div>
 
                                                     <div class="col-12 col-sm-5">
-                                                        <label class="form-label" for="reading-measured-at-{{ register.id }}">Data pomiaru</label>
-                                                        <input class="form-control" id="reading-measured-at-{{ register.id }}" name="measuredAt" type="datetime-local" value="{{ measured_at_value }}">
+                                                        {{ form_label(reading_form.measuredAt, null, {
+                                                            id: 'reading-measured-at-' ~ register.id,
+                                                            label_attr: {class: 'form-label'}
+                                                        }) }}
+                                                        {{ form_widget(reading_form.measuredAt, {
+                                                            attr: {
+                                                                id: 'reading-measured-at-' ~ register.id,
+                                                                class: 'form-control'
+                                                            }
+                                                        }) }}
+                                                        {{ form_errors(reading_form.measuredAt) }}
                                                     </div>
 
                                                     <div class="col-12 col-sm-2 d-grid">
                                                         <button class="btn btn-primary btn-icon mx-auto" type="submit" data-bs-toggle="tooltip" title="Dodaj odczyt" aria-label="Dodaj odczyt"><i class="bi bi-plus-circle"></i></button>
                                                     </div>
                                                 </div>
-                                            </form>
+                                            {{ form_end(reading_form) }}
 
                                             {% if register.readings is empty %}
                                                 <div class="empty-state border rounded-3 text-center py-4">
