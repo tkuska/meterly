@@ -295,10 +295,9 @@ final class MeterController extends AbstractController
 
     private function meterUnit(Request $request, UtilityType $utilityType): MeterUnit
     {
-        $default = $this->defaultMeterUnit($utilityType);
         $unit = MeterUnit::tryFrom((string) $request->request->get('unit'));
 
-        return $unit ?? $default;
+        return $unit ?? $utilityType->defaultMeterUnit();
     }
 
     private function meterUnitFromRequest(Request $request): MeterUnit
@@ -310,15 +309,6 @@ final class MeterController extends AbstractController
         }
 
         return $unit;
-    }
-
-    private function defaultMeterUnit(UtilityType $utilityType): MeterUnit
-    {
-        return match ($utilityType) {
-            UtilityType::Electricity => MeterUnit::KilowattHour,
-            UtilityType::Heat => MeterUnit::Gigajoule,
-            default => MeterUnit::CubicMeter,
-        };
     }
 
     private function denyUnlessValidCsrf(string $id, string $token): void

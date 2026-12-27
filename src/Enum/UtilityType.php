@@ -10,4 +10,13 @@ enum UtilityType: string
     case Electricity = 'electricity';
     case Heat = 'heat';
     case Gas = 'gas';
+
+    public function defaultMeterUnit(): MeterUnit
+    {
+        return match ($this) {
+            self::Water, self::Gas => MeterUnit::CubicMeter,
+            self::Electricity => MeterUnit::KilowattHour,
+            self::Heat => MeterUnit::Gigajoule,
+        };
+    }
 }

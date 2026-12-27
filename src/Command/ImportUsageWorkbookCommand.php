@@ -18,6 +18,7 @@ use DOMElement;
 use DOMXPath;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -39,7 +40,9 @@ final class ImportUsageWorkbookCommand extends Command
         $this
             ->addArgument('path', InputArgument::OPTIONAL, 'Path to the XLSX workbook.', 'Zużycie woda, prąd ciepło.xlsx')
             ->addOption('sheet', null, InputOption::VALUE_OPTIONAL, 'Sheet name to import.', 'Woda')
-            ->addOption('owner', null, InputOption::VALUE_OPTIONAL, 'Owner login that should receive the imported data.', 'tomek');
+            ->addOption('owner', null, InputOption::VALUE_OPTIONAL, 'Owner login that should receive the imported data.', 'tomek')
+            ->addOption('type', null, InputOption::VALUE_REQUIRED, sprintf('Meter type (%s).', implode(', ', array_column(UtilityType::cases(), 'value'))), UtilityType::Water->value)
+            ->addOption('unit', null, InputOption::VALUE_REQUIRED, sprintf('Register unit (%s). Defaults to the unit for the selected type.', implode(', ', array_column(MeterUnit::cases(), 'value'))));
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -47,6 +50,24 @@ final class ImportUsageWorkbookCommand extends Command
         $path = (string) $input->getArgument('path');
         $sheetName = (string) $input->getOption('sheet');
         $ownerId = (string) $input->getOption('owner');
+        $type = UtilityType::tryFrom(strtolower((string) $input->getOption('type')));
+
+        if ($type === null) {
+            $output->writeln(sprintf('<error>Invalid --type. Use one of %s.</error>', implode(', ', array_column(UtilityType::cases(), 'value'))));
+
+            return Command::INVALID;
+        }
+
+        $unitOption = $input->getOption('unit');
+        $unit = $unitOption === null
+            ? $type->defaultMeterUnit()
+            : array_find(MeterUnit::cases(), static fn (MeterUnit $unit): bool => strcasecmp($unit->value, (string) $unitOption) === 0);
+
+        if ($unit === null) {
+            $output->writeln(sprintf('<error>Invalid --unit. Use one of %s.</error>', implode(', ', array_column(MeterUnit::cases(), 'value'))));
+
+            return Command::INVALID;
+        }
 
         if (!is_file($path)) {
             $output->writeln(sprintf('<error>Workbook not found: %s</error>', $path));
@@ -55,7 +76,9 @@ final class ImportUsageWorkbookCommand extends Command
         }
 
         $workbook = $this->readWorkbook($path, $sheetName);
-        $headers = array_values(array_filter(array_slice($workbook['headers'], 1), static fn (string $value): bool => $value !== ''));
+        $headers = $workbook['headers'];
+        unset($headers[0]);
+        $headers = array_filter($headers, static fn (string $value): bool => $value !== '');
 
         if ($headers === []) {
             $output->writeln('<error>No meter columns found in workbook.</error>');
@@ -63,75 +86,112 @@ final class ImportUsageWorkbookCommand extends Command
             return Command::FAILURE;
         }
 
-        $meters = [];
-        $registers = [];
-        $createdMeters = 0;
-        foreach ($headers as $header) {
-            $meterCreated = false;
-            $meter = $this->ensureMeter($ownerId, $header, $meterCreated);
-            if ($meterCreated) {
-                ++$createdMeters;
+        foreach (array_count_values($headers) as $name => $count) {
+            if ($count > 1) {
+                $output->writeln(sprintf('<error>Meter column "%s" appears more than once in the sheet.</error>', OutputFormatter::escape((string) $name)));
+
+                return Command::FAILURE;
             }
-            $register = $this->ensurePrimaryRegister($meter);
-            $meters[] = $meter;
-            $registers[] = $register;
         }
 
-        $this->entityManager->flush();
+        try {
+            [$createdMeters, $createdSessions, $createdReadings] = $this->entityManager->wrapInTransaction(
+                fn (): array => $this->importSheet($headers, $workbook['rows'], $ownerId, $sheetName, $type, $unit),
+            );
+        } catch (\InvalidArgumentException $exception) {
+            $output->writeln('<error>'.OutputFormatter::escape($exception->getMessage()).'</error>');
 
-        $createdSessions = 0;
-        $readingsCreated = 0;
-
-        foreach ($workbook['rows'] as $row) {
-            $dateSerial = $row[0] ?? '';
-            if ($dateSerial === '') {
-                continue;
-            }
-
-            $day = $this->excelSerialToDateTimeImmutable($dateSerial);
-            $sessionCreated = false;
-            $session = $this->ensureSession($ownerId, $sheetName.' '.$day->format('Y-m-d'), count($registers), $day, $sessionCreated);
-            if ($sessionCreated) {
-                ++$createdSessions;
-            }
-
-            foreach ($registers as $index => $register) {
-                $value = $row[$index + 1] ?? '';
-
-                if ($value === '') {
-                    continue;
-                }
-
-                if ($this->ensureReading($session, $register, $value, $day)) {
-                    ++$readingsCreated;
-                }
-            }
-
-            $session->closeComplete($this->startOfDay($day), $this->endOfDay($day));
+            return Command::FAILURE;
         }
-
-        $this->entityManager->flush();
 
         $output->writeln(sprintf(
             'Imported %d meter(s), %d session(s), %d reading(s) from %s.',
             $createdMeters,
             $createdSessions,
-            $readingsCreated,
+            $createdReadings,
             basename($path),
         ));
 
         return Command::SUCCESS;
     }
 
-    private function ensureMeter(string $ownerId, string $name, ?bool &$created = null): Meter
+    /**
+     * @param array<int, string>             $headers
+     * @param array<int, array<int, string>> $rows
+     *
+     * @return array{int, int, int}
+     */
+    private function importSheet(array $headers, array $rows, string $ownerId, string $sheetName, UtilityType $type, MeterUnit $unit): array
+    {
+        $registers = [];
+        $createdMeters = 0;
+        foreach ($headers as $column => $header) {
+            $meterCreated = false;
+            $meter = $this->ensureMeter($ownerId, $header, $type, $meterCreated);
+            if ($meterCreated) {
+                ++$createdMeters;
+            }
+
+            $registers[$column] = $this->ensurePrimaryRegister($meter, $unit);
+        }
+
+        $dates = [];
+        $createdSessions = 0;
+        $createdReadings = 0;
+
+        foreach ($rows as $rowNumber => $row) {
+            $dateSerial = $row[0] ?? '';
+            if ($dateSerial === '') {
+                continue;
+            }
+
+            if (!is_numeric($dateSerial) || !is_finite((float) $dateSerial)) {
+                throw new \InvalidArgumentException(sprintf('Expected an Excel date in column A at row %d.', $rowNumber));
+            }
+
+            $day = $this->excelSerialToDateTimeImmutable($dateSerial);
+            $date = $day->format('Y-m-d');
+            if (isset($dates[$date])) {
+                throw new \InvalidArgumentException(sprintf('Date %s appears more than once in the sheet (row %d).', $date, $rowNumber));
+            }
+
+            $dates[$date] = true;
+            $sessionCreated = false;
+            $session = $this->ensureSession($ownerId, $sheetName.' '.$date, count($registers), $day, $sessionCreated);
+            if ($sessionCreated) {
+                ++$createdSessions;
+            }
+
+            foreach ($registers as $column => $register) {
+                $value = $row[$column] ?? '';
+
+                if ($value === '') {
+                    continue;
+                }
+
+                try {
+                    if ($this->ensureReading($session, $register, $value, $day)) {
+                        ++$createdReadings;
+                    }
+                } catch (\InvalidArgumentException $exception) {
+                    throw new \InvalidArgumentException(sprintf('Invalid reading for meter "%s" at row %d.', $headers[$column], $rowNumber), previous: $exception);
+                }
+            }
+        }
+
+        return [$createdMeters, $createdSessions, $createdReadings];
+    }
+
+    private function ensureMeter(string $ownerId, string $name, UtilityType $type, ?bool &$created = null): Meter
     {
         $meter = $this->entityManager->getRepository(Meter::class)->findOneBy([
             'ownerId' => $ownerId,
             'name' => $name,
+            'utilityType' => $type->value,
         ]);
 
         if (!$meter instanceof Meter) {
-            $meter = new Meter($ownerId, $name, UtilityType::Water);
+            $meter = new Meter($ownerId, $name, $type);
             $this->entityManager->persist($meter);
             $created = true;
         } else {
@@ -141,21 +201,32 @@ final class ImportUsageWorkbookCommand extends Command
         return $meter;
     }
 
-    private function ensurePrimaryRegister(Meter $meter): MeterRegister
+    private function ensurePrimaryRegister(Meter $meter, MeterUnit $unit): MeterRegister
     {
+        $primaryRegister = null;
         foreach ($meter->getRegisters() as $register) {
-            if ($register instanceof MeterRegister && $register->getName() === 'Główny') {
-                return $register;
+            $primaryRegister ??= $register;
+            if ($register->getName() === 'Główny') {
+                $primaryRegister = $register;
+
+                break;
             }
         }
 
-        foreach ($meter->getRegisters() as $register) {
-            if ($register instanceof MeterRegister) {
-                return $register;
+        if ($primaryRegister !== null) {
+            if ($primaryRegister->getUnit() !== $unit) {
+                throw new \InvalidArgumentException(sprintf(
+                    'Meter "%s" has primary register unit %s, but the import requires %s.',
+                    $meter->getName(),
+                    $primaryRegister->getUnit()->value,
+                    $unit->value,
+                ));
             }
+
+            return $primaryRegister;
         }
 
-        $register = new MeterRegister($meter, 'Główny', MeterUnit::CubicMeter, 3, MeterRegisterKind::General);
+        $register = new MeterRegister($meter, 'Główny', $unit, 3, MeterRegisterKind::General);
         $meter->addRegister($register);
         $this->entityManager->persist($register);
 
@@ -185,13 +256,15 @@ final class ImportUsageWorkbookCommand extends Command
 
     private function ensureReading(ReadingSession $session, MeterRegister $register, string $value, \DateTimeImmutable $day): bool
     {
-        $existing = $this->entityManager->getRepository(MeterReading::class)->findOneBy([
-            'session' => $session,
-            'register' => $register,
-        ]);
+        if ($session->getId() !== null && $register->getId() !== null) {
+            $existing = $this->entityManager->getRepository(MeterReading::class)->findOneBy([
+                'session' => $session,
+                'register' => $register,
+            ]);
 
-        if ($existing instanceof MeterReading) {
-            return false;
+            if ($existing instanceof MeterReading) {
+                return false;
+            }
         }
 
         $reading = new MeterReading($register, null, null, $day->setTime(12, 0));
@@ -203,7 +276,7 @@ final class ImportUsageWorkbookCommand extends Command
     }
 
     /**
-     * @return array{headers: list<string>, rows: list<array<int, string>>}
+     * @return array{headers: array<int, string>, rows: array<int, array<int, string>>}
      */
     private function readWorkbook(string $path, string $sheetName): array
     {
@@ -287,7 +360,7 @@ final class ImportUsageWorkbookCommand extends Command
     /**
      * @param list<string> $sharedStrings
      *
-     * @return array{headers: list<string>, rows: list<array<int, string>>}
+     * @return array{headers: array<int, string>, rows: array<int, array<int, string>>}
      */
     private function parseSheetRows(string $sheetXml, array $sharedStrings): array
     {
@@ -316,18 +389,14 @@ final class ImportUsageWorkbookCommand extends Command
             }
 
             ksort($values);
-            $rows[$rowIndex] = array_values($values);
+            $rows[$rowIndex] = $values;
         }
 
         ksort($rows);
-        $rows = array_values($rows);
-
-        $headers = $rows[0] ?? [];
-        $dataRows = array_slice($rows, 1);
 
         return [
-            'headers' => $headers,
-            'rows' => $dataRows,
+            'headers' => reset($rows) ?: [],
+            'rows' => array_slice($rows, 1, preserve_keys: true),
         ];
     }
 
