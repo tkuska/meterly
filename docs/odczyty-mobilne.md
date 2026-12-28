@@ -1,5 +1,7 @@
 # Odczyty z telefonu
 
+Możesz [zainstalować Meterly na ekranie głównym](pwa.md). Do przesłania zdjęcia, rozpoznania cyfr i zapisania wyniku potrzebujesz połączenia z serwerem.
+
 1. Wejdź w **Odczyty** i wybierz **Rozpocznij odczyty**. Gdy sesja jest otwarta, możesz ją kontynuować. Dodanie pierwszego odczytu bezpośrednio z listy również rozpoczyna sesję.
 2. Wybierz licznik i właściwy rejestr. Każda taryfa ma osobną pozycję.
 3. Naciśnij **Zrób zdjęcie**. Po zaakceptowaniu zdjęcia w aparacie przeglądarka prześle je do rozpoznania. Dostępność tylnego aparatu zależy od przeglądarki. **Galeria** umożliwia użycie istniejącego pliku.
@@ -17,6 +19,6 @@ Wymiana zachowuje poprzednie zdjęcie i wynik rozpoznania w historii technicznej
 
 Przeglądarka przetwarza zdjęcie przed wysyłką, ograniczając dłuższy bok do 2000 pikseli. Kadrowanie wykonuje Symfony, więc serwer otrzymuje cały przeskalowany obraz. W kadrze unikaj danych osobowych. Serwer zapisuje JPEG zaznaczonego obszaru lub całego zdjęcia, jeśli nie zaznaczono obszaru.
 
-Nowe pliki trafiają do `var/meter-photos/`. Katalog wymaga trwałego zapisu i uwzględnienia w kopiach danych. Podgląd przez `/readings/{id}/photo` wymaga zalogowania, uprawnień do odczytów i własności danych. Wcześniejsze pliki z `public/uploads/meter-photos/` pozostają w dotychczasowym miejscu i mogą nadal być dostępne przez bezpośredni adres.
+Nowe pliki trafiają do `var/meter-photos/`. Katalog wymaga trwałego zapisu i uwzględnienia w kopiach danych. Podgląd przez `/readings/{id}/photo` wymaga zalogowania, uprawnień do odczytów i własności danych. Caddy blokuje bezpośrednie adresy starszych zdjęć z `public/uploads/meter-photos/`. Jeśli przenosisz takie pliki na inny serwer, udostępnij je pod tą ścieżką wyłącznie kontenerowi PHP.
 
 Nie ma automatycznego terminu usuwania zdjęć. Usunięcie wpisu odczytu nie usuwa automatycznie zdjęcia ani zapisanych prób rozpoznania.

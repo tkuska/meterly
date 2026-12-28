@@ -1,3 +1,4 @@
 *
 !.gitignore
 !capture_controller.js
+!install_controller.js

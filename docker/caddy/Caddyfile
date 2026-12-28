@@ -1,12 +1,15 @@
-:80 {
-    root * /app/public
+{$METERLY_SITE_ADDRESS::80} {
+	root * /app/public
 
-    encode zstd gzip
+	encode zstd gzip
 
-    php_fastcgi app:9000
+	header /sw.js Cache-Control "no-cache"
+	header /manifest.webmanifest Content-Type "application/manifest+json"
+	header X-Content-Type-Options nosniff
 
-    file_server
+	@hidden path /.env* /composer.* /symfony.lock /uploads/meter-photos/*
+	respond @hidden 404
 
-    @hidden path /.env* /composer.* /symfony.lock
-    respond @hidden 404
+	php_fastcgi app:9000
+	file_server
 }

@@ -14,6 +14,9 @@ This package contains repository instructions, specialized Codex skills and a Do
 
 ## Docker services
 
+For automatic deployment after tests on `main`, see [GitHub Actions and OVHcloud over SSH](docs/deploy.md).
+For phone installation at `meterly.site`, see [Meterly PWA](docs/pwa.md).
+
 - `web` — Caddy, exposed on `http://localhost:8080`
 - `app` — PHP 8.6 FPM
 - `worker` — Symfony Messenger worker

@@ -53,21 +53,24 @@ body.app-body {
 }
 
 .brand-mark {
-    display: inline-grid;
     width: 34px;
     height: 34px;
-    place-items: center;
     border-radius: 8px;
-    background: var(--meterly-teal);
-    color: #ffffff;
-    font-weight: 800;
 }
 
 .brand-mark-lg {
     width: 44px;
     height: 44px;
     border-radius: 10px;
-    font-size: 20px;
+}
+
+.install-dialog {
+    width: min(24rem, 92vw);
+    color: var(--meterly-ink);
+}
+
+.install-dialog::backdrop {
+    background: #102a3c80;
 }
 
 .display-title {

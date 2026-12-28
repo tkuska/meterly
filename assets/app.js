@@ -1,8 +1,17 @@
 import './styles/app.css';
 import { Application } from '@hotwired/stimulus';
 import CaptureController from './controllers/capture_controller.js';
+import InstallController from './controllers/install_controller.js';
 
-Application.start().register('capture', CaptureController);
+const application = Application.start();
+application.register('capture', CaptureController);
+application.register('install', InstallController);
+
+if (window.isSecureContext && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(error => {
+        console.warn('Nie udało się uruchomić trybu offline Meterly.', error);
+    });
+}
 
 document.addEventListener('submit', async (event) => {
     const form = event.target;

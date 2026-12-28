@@ -1,0 +1,126 @@
+name: Meterly CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: Symfony, PostgreSQL and production images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      db:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: meterly_ci
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: meterly_ci
+        options: >-
+          --health-cmd "pg_isready -U meterly_ci -d meterly_ci"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Compose and build PHP and Caddy
+        env:
+          METERLY_APP_SECRET: ci_only
+          METERLY_DB_PASSWORD: ci_only
+          METERLY_PASSWORD_HASH: ci_only
+        run: |
+          docker compose -f compose.prod.yaml config --quiet
+          docker compose -f compose.prod.yaml build app web
+          docker build --target dev -f docker/php/Dockerfile -t meterly-php:ci .
+      - name: Install locked dependencies, migrate the disposable database and run all PHP tests
+        env:
+          CI_NETWORK: ${{ job.services.db.network }}
+        run: |
+          docker run --rm --network "$CI_NETWORK" \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer \
+            -e APP_ENV=test -e APP_DEBUG=1 -e APP_SECRET=ci_only \
+            -e 'DATABASE_URL=postgresql://meterly_ci:ci_only@db:5432/meterly_ci?serverVersion=16&charset=utf8' \
+            --mount "type=bind,src=$PWD,dst=/app" --entrypoint sh meterly-php:ci -ec '
+              composer validate --strict --no-interaction
+              composer install --prefer-dist --no-progress --no-interaction
+              php bin/console doctrine:migrations:migrate --no-interaction
+              php bin/console lint:container
+              php bin/console lint:twig templates
+              php bin/console lint:yaml config
+              php bin/console doctrine:schema:validate --skip-sync
+              php bin/phpunit --fail-on-skipped --fail-on-empty-test-suite
+            '
+
+  recognition:
+    name: Python and Tesseract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the recognition service without external APIs
+        run: |
+          docker build -t meterly-recognition:ci docker/recognition-service
+          docker run --rm --network none \
+            --mount "type=bind,src=$PWD/docker/recognition-service/tests,dst=/app/tests,readonly" \
+            meterly-recognition:ci python -m unittest discover -s tests -v
+
+  web:
+    name: PWA and SSH deployment tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test tests/pwa/*.test.mjs
+      - run: shellcheck docker/*.sh tests/deploy/test.sh
+      - run: bash tests/deploy/test.sh
+
+  deploy:
+    name: Deploy tested commit to OVHcloud
+    needs: [php, recognition, web]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {}
+    environment:
+      name: production
+      url: https://meterly.site
+    concurrency:
+      group: meterly-production
+      cancel-in-progress: false
+    steps:
+      # No checkout or third-party actions in the job that receives the SSH key.
+      - name: Request deployment of the tested main commit
+        env:
+          SSH_HOST: ${{ vars.OVH_SSH_HOST }}
+          SSH_USER: ${{ vars.OVH_SSH_USER }}
+          SSH_PORT: ${{ vars.OVH_SSH_PORT || '22' }}
+          SSH_KEY: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.OVH_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${SSH_HOST:?Set OVH_SSH_HOST}" "${SSH_USER:?Set OVH_SSH_USER}"
+          : "${SSH_KEY:?Set OVH_SSH_PRIVATE_KEY}" "${KNOWN_HOSTS:?Set OVH_SSH_KNOWN_HOSTS}"
+          [[ $SSH_PORT =~ ^[0-9]{1,5}$ && $SSH_HOST =~ ^[a-zA-Z0-9:][a-zA-Z0-9.:-]*$ ]]
+          [[ $SSH_USER =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/known_hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$dir/known_hosts"
+          unset SSH_KEY KNOWN_HOSTS
+          ssh -T -F /dev/null -p "$SSH_PORT" -l "$SSH_USER" -i "$dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlias=meterly-ovh -o UserKnownHostsFile="$dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+            -o ServerAliveInterval=20 -o ServerAliveCountMax=4 \
+            "$SSH_HOST" "deploy $GITHUB_SHA"

@@ -7,13 +7,13 @@
         <div class="card shadow-sm border-0 login-card">
             <div class="card-body p-4 p-sm-5">
                 <div class="d-flex align-items-center gap-3 mb-4">
-                    <span class="brand-mark brand-mark-lg">M</span>
+                    <img class="brand-mark brand-mark-lg" src="/icons/meterly.svg" width="44" height="44" alt="">
                     <div>
                         <p class="text-uppercase small fw-bold text-teal mb-1">Dostęp</p>
                         <h1 class="h3 mb-0">Logowanie</h1>
                     </div>
                 </div>
-                <p class="text-secondary mb-4">Zaloguj się kontem skonfigurowanym w Symfony Security.</p>
+                <p class="text-secondary mb-4">Zaloguj się, aby dodać odczyt lub sprawdzić zużycie.</p>
 
                 {% if error %}
                     <div class="alert alert-danger">{{ error.messageKey|trans(error.messageData, 'security') }}</div>
@@ -24,7 +24,8 @@
 
                     <div class="mb-3">
                         <label class="form-label" for="username">Login</label>
-                        <input class="form-control form-control-lg" id="username" name="_username" value="{{ last_username }}" autocomplete="username" required autofocus>
+                        <input class="form-control form-control-lg" id="username" name="_username" value="{{ last_username }}"
+                               autocomplete="username" autocapitalize="none" spellcheck="false" required>
                     </div>
 
                     <div class="mb-3">

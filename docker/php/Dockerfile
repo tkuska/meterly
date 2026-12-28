@@ -41,9 +41,9 @@ ENV APP_ENV=dev
 
 CMD ["php-fpm", "-F"]
 
-FROM base AS prod
+FROM base AS release
 
-ENV APP_ENV=prod
+ENV APP_ENV=prod APP_DEBUG=0
 
 COPY composer.json composer.lock symfony.lock ./
 RUN composer install \
@@ -54,11 +54,27 @@ RUN composer install \
     --no-scripts \
     --optimize-autoloader
 
-COPY . .
+COPY importmap.php ./
+COPY assets/ ./assets/
+COPY bin/ ./bin/
+COPY config/ ./config/
+COPY migrations/ ./migrations/
+COPY public/ ./public/
+COPY src/ ./src/
+COPY templates/ ./templates/
+COPY translations/ ./translations/
 
-RUN composer dump-autoload --classmap-authoritative --no-dev \
+# Symfony loads .env on startup. Actual production settings come from Compose.
+RUN touch .env \
+    && composer dump-autoload --classmap-authoritative --no-dev \
     && php bin/console importmap:install --env=prod --no-debug \
     && php bin/console asset-map:compile --env=prod --no-debug \
-    && php bin/console cache:clear --env=prod --no-debug
+    && DATABASE_URL='postgresql://localhost/meterly?serverVersion=16' php bin/console cache:clear --env=prod --no-debug
 
 CMD ["php-fpm", "-F"]
+
+FROM caddy:2.11.9-alpine AS web
+COPY --from=release /app/public /app/public
+COPY docker/caddy/Caddyfile /etc/caddy/Caddyfile
+
+FROM release AS prod

@@ -1,3 +1,6 @@
+parameters:
+    meterly.login_hash: '%env(METERLY_PASSWORD_HASH)%'
+
 security:
     password_hashers:
         Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'
@@ -7,7 +10,7 @@ security:
             memory:
                 users:
                     tomek:
-                        password: '$2y$13$SI9HR7VBs73O10GvkINfROhQwjpPu83rxlwaHrLKxQ2A0NyRDv316'
+                        password: '%meterly.login_hash%'
                         roles: ['ROLE_USER', 'ROLE_READING_MANAGER']
 
     firewalls:
@@ -36,7 +39,12 @@ security:
         - { path: ^/readings, roles: ROLE_READING_MANAGER }
         - { path: ^/, roles: ROLE_USER }
 
+when@dev:
+    parameters: &local_login
+        meterly.login_hash: '$2y$13$SI9HR7VBs73O10GvkINfROhQwjpPu83rxlwaHrLKxQ2A0NyRDv316'
+
 when@test:
+    parameters: *local_login
     security:
         password_hashers:
             Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface:

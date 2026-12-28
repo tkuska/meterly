@@ -1,0 +1,2 @@
+docker/**/*.sh text eol=lf
+tests/deploy/*.sh text eol=lf

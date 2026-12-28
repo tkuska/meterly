@@ -1,0 +1,105 @@
+name: meterly-prod
+
+x-php: &php
+  image: meterly-php:${METERLY_RELEASE:-prod}
+  pull_policy: never
+  environment:
+    APP_ENV: prod
+    APP_DEBUG: "0"
+    APP_SECRET: ${METERLY_APP_SECRET:?Set METERLY_APP_SECRET}
+    METERLY_PASSWORD_HASH: ${METERLY_PASSWORD_HASH:?Set METERLY_PASSWORD_HASH}
+    DATABASE_URL: postgresql://meterly:${METERLY_DB_PASSWORD:?Set METERLY_DB_PASSWORD}@db:5432/meterly?serverVersion=16&charset=utf8
+    MESSENGER_TRANSPORT_DSN: doctrine://default?auto_setup=1
+    RECOGNITION_SERVICE_URL: http://recognition:8000
+    MAILER_DSN: null://null
+
+services:
+  app:
+    <<: *php
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: prod
+    restart: unless-stopped
+    volumes:
+      - meter_photos:/app/var/meter-photos
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on: &app-dependencies
+      migrations:
+        condition: service_completed_successfully
+      recognition:
+        condition: service_healthy
+
+  migrations:
+    <<: *php
+    command: php bin/console doctrine:migrations:migrate --no-interaction
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    <<: *php
+    command: php bin/console messenger:consume async --time-limit=3600 --memory-limit=256M
+    restart: unless-stopped
+    volumes:
+      - meter_photos:/app/var/meter-photos
+    depends_on: *app-dependencies
+
+  web:
+    image: meterly-web:${METERLY_RELEASE:-prod}
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: web
+    environment:
+      METERLY_SITE_ADDRESS: ${METERLY_DOMAIN:-meterly.site}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+  db:
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: meterly
+      POSTGRES_USER: meterly
+      POSTGRES_PASSWORD: ${METERLY_DB_PASSWORD:?Set METERLY_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meterly -d meterly"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  recognition:
+    image: meterly-recognition:${METERLY_RELEASE:-prod}
+    pull_policy: never
+    build: ./docker/recognition-service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
+  meter_photos:
+  caddy_data:
+  caddy_config:

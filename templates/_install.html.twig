@@ -1,0 +1,20 @@
+<div data-controller="install" hidden
+     data-action="beforeinstallprompt@window->install#available appinstalled@window->install#installed">
+    <button class="btn btn-sm btn-light text-teal fw-semibold px-3 py-2" type="button" data-action="install#install">
+        <i class="bi bi-download me-2" aria-hidden="true"></i>Zainstaluj
+    </button>
+    <dialog class="install-dialog border-0 rounded-4 shadow p-4" aria-labelledby="install-title" data-install-target="help">
+        <h2 class="h5 fw-bold" id="install-title">Meterly na ekranie głównym</h2>
+        <p data-install-target="apple" hidden>
+            Otwórz tę stronę w Safari. Wybierz <strong>Udostępnij</strong>, a następnie <strong>Do ekranu głównego</strong>.
+            Jeśli widzisz opcję <strong>Otwórz jako aplikację www</strong>, włącz ją i stuknij <strong>Dodaj</strong>.
+        </p>
+        <p data-install-target="other" hidden>
+            W menu przeglądarki wybierz <strong>Zainstaluj aplikację</strong>.
+            Na Androidzie w Chrome znajdziesz tę opcję w menu <strong>⋮</strong> pod <strong>Dodaj do ekranu głównego</strong>.
+        </p>
+        <form method="dialog">
+            <button type="submit" class="btn btn-primary w-100">Zamknij</button>
+        </form>
+    </dialog>
+</div>
