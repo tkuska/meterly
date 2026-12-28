@@ -101,6 +101,31 @@ final class MeterReading
         return $this->photo;
     }
 
+    public function canReplacePhoto(): bool
+    {
+        return $this->status === MeterReadingStatus::NeedsReview
+            && $this->confirmedValue === null
+            && $this->photo !== null
+            && $this->session?->isOpen();
+    }
+
+    public function replacePhoto(MeterPhoto $photo, ?RecognitionCandidate $candidate): void
+    {
+        if (!$this->canReplacePhoto()
+            || $photo->getRegister() !== $this->register
+            || $photo->getSession() !== $this->session
+            || $photo->getOwnerId() !== $this->register->getMeter()->getOwnerId()
+            || ($candidate !== null && $candidate->getAttempt()->getPhoto() !== $photo)
+        ) {
+            throw new \DomainException('Nie można zmienić zdjęcia tego odczytu.');
+        }
+
+        $this->photo = $photo;
+        $this->recognitionCandidate = $candidate;
+        $this->recognizedValue = $candidate?->getNormalizedValue();
+        $this->recognizedConfidence = $candidate?->getConfidence();
+    }
+
     public function getRecognitionCandidate(): ?RecognitionCandidate
     {
         return $this->recognitionCandidate;

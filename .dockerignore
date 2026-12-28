@@ -3,6 +3,10 @@
 .vscode
 var
 vendor
+assets/vendor
+public/assets
+public/uploads
+*.xlsx
 node_modules
 .env.local
 .env.*.local

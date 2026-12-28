@@ -1,0 +1,50 @@
+{% if register.readings is empty %}
+    <div class="empty-state border rounded-3 text-center py-4">
+        <p class="text-secondary mb-0">Brak odczytów dla tego rejestru.</p>
+    </div>
+{% else %}
+    <div class="table-responsive mt-2">
+        <table class="table table-sm align-middle mb-0">
+            <thead>
+            <tr>
+                <th>Data pomiaru</th>
+                <th>Wartość</th>
+                <th>Status</th>
+                <th>Dodane przez</th>
+                <th>Akcje</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for reading in register.readings|slice(0, 6) %}
+                <tr>
+                    <td>{{ reading.measuredAt|date('Y-m-d H:i') }}</td>
+                    <td class="fw-semibold">{{ reading.confirmedValue|format_decimal(register.scale) }} {{ register.unit.value }}</td>
+                    <td>
+                        {% if reading.status.value == 'confirmed' %}
+                            <span class="badge text-bg-success">Potwierdzony</span>
+                        {% elseif reading.status.value == 'rejected' %}
+                            <span class="badge text-bg-secondary">Odrzucony</span>
+                        {% else %}
+                            <span class="badge text-bg-warning">Do potwierdzenia</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ reading.confirmedById ?: '-' }}</td>
+                    <td>
+                        {% if open_session and reading.session and reading.session.id == open_session.id %}
+                            <div class="d-flex flex-wrap gap-2">
+                                <a class="btn btn-outline-secondary btn-sm btn-icon" href="{{ path('app_reading_edit', {id: reading.id}) }}" data-bs-toggle="tooltip" title="Edytuj odczyt" aria-label="Edytuj odczyt"><i class="bi bi-pencil-square"></i></a>
+                                <form method="post" action="{{ path('app_reading_delete', {id: reading.id}) }}" data-swal-confirm data-swal-confirm-title="Usunąć odczyt?" data-swal-confirm-text="Odczyt zostanie skasowany fizycznie i zniknie z ewidencji." data-swal-confirm-button="Usuń">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('delete_reading_' ~ reading.id) }}">
+                                    <button class="btn btn-outline-danger btn-sm btn-icon" type="submit" data-bs-toggle="tooltip" title="Usuń odczyt" aria-label="Usuń odczyt"><i class="bi bi-trash3"></i></button>
+                                </form>
+                            </div>
+                        {% else %}
+                            <span class="text-secondary small">Sesja zamknięta</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endif %}

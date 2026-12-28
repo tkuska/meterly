@@ -14,6 +14,8 @@ use App\Form\ReadingEditFormType;
 use App\Form\ReadingPhotoFormType;
 use App\Service\DecimalArithmetic;
 use App\Service\DuplicateReadingInSessionException;
+use App\Service\MeterPhotoStorage;
+use App\Service\ReadingChecklist;
 use App\Service\ReadingPhotoWorkflow;
 use App\Service\ReadingSessionManager;
 use App\Service\Recognition\RecognitionCrop;
@@ -36,6 +38,7 @@ final class ReadingController extends AbstractController
     public function __construct(
         private readonly DecimalArithmetic $decimalArithmetic,
         private readonly UtilityTypeGrouping $utilityTypeGrouping,
+        private readonly ReadingChecklist $checklist,
     ) {
     }
 
@@ -54,7 +57,7 @@ final class ReadingController extends AbstractController
 
         $register = $entityManager->getRepository(MeterRegister::class)->find($registerId);
 
-        if (!$register instanceof MeterRegister || $register->getMeter()->getOwnerId() !== $this->ownerId()) {
+        if (!$register instanceof MeterRegister || !$register->isActive() || $register->getMeter()->getOwnerId() !== $this->ownerId()) {
             throw $this->createNotFoundException();
         }
 
@@ -64,7 +67,7 @@ final class ReadingController extends AbstractController
         $form->handleRequest($request);
 
         if (!$form->isSubmitted() || !$form->isValid()) {
-            return $this->renderIndex($entityManager, $readingSessionManager, [], [], [], [], [], [
+            return $this->renderIndex($entityManager, $readingSessionManager, readingFormViews: [
                 $register->getId() => $form->createView(),
             ]);
         }
@@ -76,7 +79,7 @@ final class ReadingController extends AbstractController
         if ($previousReading instanceof MeterReading && $this->decimalArithmetic->compare($confirmedValue, $previousReading->getConfirmedValue() ?? '0.000000', $register->getScale()) < 0) {
             $form->get('confirmedValue')->addError(new FormError('Stan licznika nie może być mniejszy niż poprzedni odczyt.'));
 
-            return $this->renderIndex($entityManager, $readingSessionManager, [], [], [], [], [], [
+            return $this->renderIndex($entityManager, $readingSessionManager, readingFormViews: [
                 $register->getId() => $form->createView(),
             ]);
         }
@@ -88,7 +91,7 @@ final class ReadingController extends AbstractController
         } catch (DuplicateReadingInSessionException $exception) {
             $form->get('confirmedValue')->addError(new FormError($exception->getMessage()));
 
-            return $this->renderIndex($entityManager, $readingSessionManager, [], [], [], [], [], [
+            return $this->renderIndex($entityManager, $readingSessionManager, readingFormViews: [
                 $register->getId() => $form->createView(),
             ]);
         }
@@ -96,7 +99,9 @@ final class ReadingController extends AbstractController
         $entityManager->persist($reading);
         $entityManager->flush();
 
-        $this->addFlash('success', 'Odczyt został dodany.');
+        $this->addFlash('success', $reading->getSession()?->isClosed()
+            ? 'Wszystkie odczyty potwierdzone. Sesja zakończona.'
+            : 'Odczyt został dodany.');
 
         return $this->redirectToRoute('app_reading_index');
     }
@@ -113,7 +118,7 @@ final class ReadingController extends AbstractController
 
         $register = $entityManager->getRepository(MeterRegister::class)->find($registerId);
 
-        if (!$register instanceof MeterRegister || $register->getMeter()->getOwnerId() !== $this->ownerId()) {
+        if (!$register instanceof MeterRegister || !$register->isActive() || $register->getMeter()->getOwnerId() !== $this->ownerId()) {
             throw $this->createNotFoundException();
         }
 
@@ -125,10 +130,6 @@ final class ReadingController extends AbstractController
             return $this->renderIndex(
                 $entityManager,
                 $readingSessionManager,
-                [],
-                [],
-                [],
-                [],
                 [$register->getId() => $form->createView()],
             );
         }
@@ -138,44 +139,12 @@ final class ReadingController extends AbstractController
 
         try {
             $result = $readingPhotoWorkflow->createReadingFromPhoto($register, $model->photo, $measuredAt, $this->ownerId(), $recognitionCrop);
-        } catch (\InvalidArgumentException $exception) {
+        } catch (\InvalidArgumentException|DuplicateReadingInSessionException $exception) {
             $form->get('photo')->addError(new FormError($exception->getMessage()));
 
             return $this->renderIndex(
                 $entityManager,
                 $readingSessionManager,
-                [],
-                [],
-                [],
-                [],
-                [$register->getId() => $form->createView()],
-            );
-        } catch (\RuntimeException $exception) {
-            if ($exception->getMessage() !== 'Brak aktywnej sesji odczytów.') {
-                throw $exception;
-            }
-
-            $form->get('photo')->addError(new FormError('Brak aktywnej sesji odczytów.'));
-
-            return $this->renderIndex(
-                $entityManager,
-                $readingSessionManager,
-                [],
-                [],
-                [],
-                [],
-                [$register->getId() => $form->createView()],
-            );
-        } catch (DuplicateReadingInSessionException $exception) {
-            $form->get('photo')->addError(new FormError($exception->getMessage()));
-
-            return $this->renderIndex(
-                $entityManager,
-                $readingSessionManager,
-                [],
-                [],
-                [],
-                [],
                 [$register->getId() => $form->createView()],
             );
         }
@@ -184,32 +153,31 @@ final class ReadingController extends AbstractController
             $this->addFlash('warning', $warning);
         }
 
-        $this->addFlash('success', 'Zdjęcie zostało zapisane i przygotowane do weryfikacji.');
-
         return $this->redirectToRoute('app_reading_edit', ['id' => $result['reading']->getId()]);
     }
 
-    /**
-     * @param array<int, array{confirmedValue?: string, measuredAt?: string}> $formValues
-     * @param array<int, array{confirmedValue?: list<string>}>                 $formErrors
-     */
-    private function renderIndex(EntityManagerInterface $entityManager, ReadingSessionManager $readingSessionManager, array $formValues = [], array $formErrors = [], array $photoFormValues = [], array $photoFormErrors = [], array $photoFormViews = [], array $readingFormViews = []): Response
-    {
-        $meters = $entityManager->getRepository(Meter::class)->findBy(
-            ['ownerId' => $this->ownerId()],
-            ['name' => 'ASC', 'id' => 'ASC'],
-        );
-        $sessions = $entityManager->getRepository(ReadingSession::class)->findBy(
-            ['ownerId' => $this->ownerId()],
-            ['id' => 'DESC'],
-        );
-        $hasRegisters = false;
+    private function renderIndex(
+        EntityManagerInterface $entityManager,
+        ReadingSessionManager $readingSessionManager,
+        array $photoFormViews = [],
+        array $readingFormViews = [],
+    ): Response {
+        $meters = $entityManager->getRepository(Meter::class)->createQueryBuilder('m')
+            ->addSelect('r', 'reading')
+            ->leftJoin('m.registers', 'r')
+            ->leftJoin('r.readings', 'reading')
+            ->where('m.ownerId = :owner')->setParameter('owner', $this->ownerId())
+            ->orderBy('m.name', 'ASC')->addOrderBy('m.id', 'ASC')
+            ->getQuery()->getResult();
+        $sessions = $entityManager->getRepository(ReadingSession::class)->createQueryBuilder('s')
+            ->addSelect('reading')->leftJoin('s.readings', 'reading')
+            ->where('s.ownerId = :owner')->setParameter('owner', $this->ownerId())
+            ->orderBy('s.id', 'DESC')
+            ->getQuery()->getResult();
+        $session = $readingSessionManager->getOpenSession($this->ownerId());
+        $sections = $this->checklist->build($meters, $session);
 
         foreach ($meters as $meter) {
-            if (!$meter->getRegisters()->isEmpty()) {
-                $hasRegisters = true;
-            }
-
             foreach ($meter->getRegisters() as $register) {
                 if ($register instanceof MeterRegister && !isset($photoFormViews[$register->getId()])) {
                     $photoFormViews[$register->getId()] = $this->createReadingPhotoForm($register)->createView();
@@ -224,13 +192,59 @@ final class ReadingController extends AbstractController
         }
 
         return $this->render('reading/index.html.twig', [
-            'meter_groups' => $this->utilityTypeGrouping->groupMeters($meters),
-            'has_registers' => $hasRegisters,
-            'open_session' => $readingSessionManager->getOpenSession($this->ownerId()),
+            'sections' => $sections,
+            'total' => count($sections['todo']) + count($sections['review']) + count($sections['confirmed']),
+            'open_session' => $session,
             'session_groups' => $this->utilityTypeGrouping->groupSessions($sessions),
             'reading_forms' => $readingFormViews,
             'photo_forms' => $photoFormViews,
         ]);
+    }
+
+    #[Route('/{id}/photo', name: 'app_reading_photo', requirements: ['id' => '\d+'], methods: ['GET'])]
+    public function photo(MeterReading $reading, MeterPhotoStorage $storage): Response
+    {
+        $this->denyAccessUnlessGranted('ROLE_READING_MANAGER');
+        $this->denyUnlessOwnedReading($reading);
+        $photo = $reading->getPhoto();
+        if (null === $photo || $photo->getOwnerId() !== $this->ownerId() || !is_file($storage->absolutePath($photo))) {
+            throw $this->createNotFoundException();
+        }
+
+        $response = $this->file($storage->absolutePath($photo), 'licznik.jpg', 'inline');
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
+    }
+
+    #[Route('/{id}/replace-photo', name: 'app_reading_replace_photo', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function replacePhoto(MeterReading $reading, Request $request, ReadingPhotoWorkflow $workflow): Response
+    {
+        $this->denyAccessUnlessGranted('ROLE_READING_MANAGER');
+        $this->denyUnlessOwnedReading($reading);
+        if (!$reading->canReplacePhoto()) {
+            throw $this->createNotFoundException();
+        }
+
+        $form = $this->replacementForm($reading);
+        $form->handleRequest($request);
+        $model = $form->getData();
+        if ($form->isSubmitted() && $form->isValid() && $model->photo instanceof UploadedFile) {
+            try {
+                $warnings = $workflow->replacePhoto(
+                    $reading, $model->photo, $this->ownerId(), $this->recognitionCropFromPhotoModel($model),
+                );
+                foreach ($warnings as $warning) {
+                    $this->addFlash('warning', $warning);
+                }
+            } catch (\InvalidArgumentException|\DomainException $exception) {
+                $this->addFlash('warning', $exception->getMessage());
+            }
+        } else {
+            $this->addFlash('warning', 'Nie zmieniono zdjęcia. Sprawdź plik i spróbuj ponownie.');
+        }
+
+        return $this->redirectToRoute('app_reading_edit', ['id' => $reading->getId()], Response::HTTP_SEE_OTHER);
     }
 
     #[Route('/{id}/edit', name: 'app_reading_edit', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
@@ -249,7 +263,7 @@ final class ReadingController extends AbstractController
         $model = ReadingEditFormModel::fromReading($reading, $this->decimalArithmetic);
         $form = $this->createForm(ReadingEditFormType::class, $model, [
             'action' => $this->generateUrl('app_reading_edit', ['id' => $reading->getId()]),
-            'csrf_token_id' => 'edit_reading_'.$reading->getId(),
+            'csrf_token_id' => 'edit_reading_'.$reading->getId().'_'.$reading->getPhoto()?->getId(),
         ]);
         $form->handleRequest($request);
 
@@ -261,17 +275,19 @@ final class ReadingController extends AbstractController
             if ($previousReading instanceof MeterReading && $this->decimalArithmetic->compare($confirmedValue, $previousReading->getConfirmedValue() ?? '0.000000', $reading->getRegister()->getScale()) < 0) {
                 $form->get('confirmedValue')->addError(new FormError('Stan licznika nie może być mniejszy niż poprzedni odczyt.'));
             } else {
+                $isConfirmation = null === $reading->getConfirmedValue();
                 $reading->updateConfirmedReading(
-                    $confirmedValue,
+                    $this->decimalArithmetic->normalize($confirmedValue, 6),
                     $measuredAt,
                     $this->ownerId(),
                 );
+                $completed = $readingSessionManager->closeOpenSessionIfComplete($this->ownerId());
                 $entityManager->flush();
-                if ($readingSessionManager->closeOpenSessionIfComplete($this->ownerId()) instanceof ReadingSession) {
-                    $entityManager->flush();
+                if (null !== $completed) {
+                    $this->addFlash('success', 'Wszystkie odczyty potwierdzone. Sesja zakończona.');
+                } else {
+                    $this->addFlash('success', $isConfirmation ? 'Odczyt potwierdzony.' : 'Odczyt został poprawiony.');
                 }
-
-                $this->addFlash('success', 'Odczyt został poprawiony.');
 
                 return $this->redirectToRoute('app_reading_index');
             }
@@ -279,6 +295,7 @@ final class ReadingController extends AbstractController
 
         return $this->render('reading/edit.html.twig', [
             'reading' => $reading,
+            'replacement_form' => $reading->canReplacePhoto() ? $this->replacementForm($reading)->createView() : null,
             'form' => $form->createView(),
         ]);
     }
@@ -318,9 +335,7 @@ final class ReadingController extends AbstractController
         $session = $readingSessionManager->ensureOpenSession($this->ownerId());
         $entityManager->flush();
 
-        if ($session instanceof ReadingSession) {
-            $this->addFlash('success', 'Sesja została otwarta.');
-        } else {
+        if (!$session instanceof ReadingSession) {
             $this->addFlash('info', 'Brak aktywnych rejestrów do otwarcia sesji.');
         }
 
@@ -474,6 +489,14 @@ final class ReadingController extends AbstractController
         return $date;
     }
 
+    private function replacementForm(MeterReading $reading): FormInterface
+    {
+        return $this->createForm(ReadingPhotoFormType::class, new ReadingPhotoFormModel(), [
+            'action' => $this->generateUrl('app_reading_replace_photo', ['id' => $reading->getId()]),
+            'csrf_token_id' => 'replace_photo_'.$reading->getId().'_'.$reading->getPhoto()?->getId(),
+        ]);
+    }
+
     private function createReadingPhotoForm(MeterRegister $register, ?ReadingPhotoFormModel $model = null): FormInterface
     {
         return $this->createForm(ReadingPhotoFormType::class, $model ?? new ReadingPhotoFormModel(), [
@@ -490,16 +513,12 @@ final class ReadingController extends AbstractController
         ]);
     }
 
-    private function recognitionCropFromPhotoModel(ReadingPhotoFormModel $model): ?RecognitionCrop
+    private function recognitionCropFromPhotoModel(ReadingPhotoFormModel $model): RecognitionCrop
     {
         $left = (int) $model->cropLeft;
         $top = (int) $model->cropTop;
         $width = (int) $model->cropWidth;
         $height = (int) $model->cropHeight;
-
-        if ($left === 0 && $top === 0 && $width === 10000 && $height === 10000) {
-            return null;
-        }
 
         return new RecognitionCrop($left, $top, $width, $height);
     }

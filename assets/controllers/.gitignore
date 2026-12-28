@@ -1,2 +1,3 @@
 *
 !.gitignore
+!capture_controller.js

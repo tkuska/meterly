@@ -36,11 +36,11 @@ final class ReadingPhotoFormType extends AbstractType
                 'attr' => ['data-photo-crop-input' => 'top'],
             ])
             ->add('cropWidth', HiddenType::class, [
-                'empty_data' => '10000',
+                'empty_data' => '0',
                 'attr' => ['data-photo-crop-input' => 'width'],
             ])
             ->add('cropHeight', HiddenType::class, [
-                'empty_data' => '10000',
+                'empty_data' => '0',
                 'attr' => ['data-photo-crop-input' => 'height'],
             ]);
     }

@@ -25,7 +25,12 @@ final class ReadingPhotoFormModel
     #[Assert\Callback]
     public function validateCrop(ExecutionContextInterface $context): void
     {
-        if ($this->cropLeft === '0' && $this->cropTop === '0' && $this->cropWidth === '10000' && $this->cropHeight === '10000') {
+        if (!ctype_digit($this->cropLeft) || !ctype_digit($this->cropTop)
+            || !ctype_digit($this->cropWidth) || !ctype_digit($this->cropHeight)
+            || (int) $this->cropWidth < 1 || (int) $this->cropHeight < 1
+            || (int) $this->cropLeft + (int) $this->cropWidth > 10000
+            || (int) $this->cropTop + (int) $this->cropHeight > 10000
+        ) {
             $context->buildViolation('Zaznacz obszar cyfr na zdjęciu.')
                 ->atPath('photo')
                 ->addViolation();

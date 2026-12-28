@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Entity;
 
+use App\Enum\MeterReadingStatus;
 use App\Enum\ReadingSessionStatus;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -115,6 +116,13 @@ final class ReadingSession
     public function getReadings(): Collection
     {
         return $this->readings;
+    }
+
+    public function getConfirmedReadingCount(): int
+    {
+        return $this->readings->filter(static fn (MeterReading $reading): bool =>
+            $reading->getRegister()->isActive() && $reading->getStatus() === MeterReadingStatus::Confirmed
+        )->count();
     }
 
     public function isOpen(): bool

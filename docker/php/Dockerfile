@@ -1,23 +1,34 @@
-FROM php:8.4-fpm-alpine AS base
+FROM php:8.6.1-fpm-alpine AS base
 
 RUN apk add --no-cache \
+        freetype \
+        icu-libs \
+        libjpeg-turbo \
+        libpng \
+        libpq \
+        libzip \
+        oniguruma \
+    && apk add --no-cache --virtual .php-build-deps \
         freetype-dev \
         icu-dev \
         libjpeg-turbo-dev \
         libpng-dev \
+        libpq-dev \
         libzip-dev \
-        postgresql-dev \
+        oniguruma-dev \
         $PHPIZE_DEPS \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" \
         gd \
         intl \
-        opcache \
+        mbstring \
         pdo_pgsql \
         zip \
-    && apk del $PHPIZE_DEPS
+    && apk del .php-build-deps
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+RUN apk upgrade --no-cache
+
+COPY --from=composer:2.11.4 /usr/bin/composer /usr/bin/composer
 COPY docker/php/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
@@ -46,6 +57,8 @@ RUN composer install \
 COPY . .
 
 RUN composer dump-autoload --classmap-authoritative --no-dev \
+    && php bin/console importmap:install --env=prod --no-debug \
+    && php bin/console asset-map:compile --env=prod --no-debug \
     && php bin/console cache:clear --env=prod --no-debug
 
 CMD ["php-fpm", "-F"]

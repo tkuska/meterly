@@ -1,19 +1,22 @@
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import io
 import re
-from typing import Annotated, Iterable
+from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 import pytesseract
 from pytesseract import Output
 
-app = FastAPI(title="Meterly Recognition Service", version="0.1.0")
+from app.drums import digit_line, fractional_digits, windows
+
+app = FastAPI(title="Meterly Recognition Service", version="0.2.0")
 
 
 class RecognitionCandidate(BaseModel):
     raw_value: str
+    ocr_text: str
     normalized_value: Decimal
     confidence: Decimal = Field(ge=Decimal("0"), le=Decimal("1"))
 
@@ -31,7 +34,7 @@ def health() -> dict[str, str]:
 
 
 @app.post("/v1/recognize", response_model=RecognitionResponse)
-async def recognize(
+def recognize(
     image: Annotated[UploadFile, File(description="Meter photo")],
     crop_left: Annotated[int | None, Form()] = None,
     crop_top: Annotated[int | None, Form()] = None,
@@ -41,7 +44,7 @@ async def recognize(
     if image.content_type is None or not image.content_type.startswith("image/"):
         raise HTTPException(status_code=415, detail="Unsupported media type")
 
-    payload = await image.read()
+    payload = image.file.read()
     if not payload:
         raise HTTPException(status_code=400, detail="Empty image payload")
 
@@ -54,109 +57,25 @@ async def recognize(
     if None not in (crop_left, crop_top, crop_width, crop_height):
         source = crop_image(source, crop_left or 0, crop_top or 0, crop_width or 10000, crop_height or 10000)
 
-    variants = build_variants(source)
-    candidate = best_candidate(variants)
-    warnings: list[str] = []
+    try:
+        candidates = read_meter(source)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="OCR unavailable") from exc
+    warnings = []
+    if not candidates:
+        warnings.append("Nie udało się jednoznacznie odczytać wskazania. Zaznacz same cyfry lub wpisz wartość ręcznie.")
+    elif len(candidates) > 1:
+        warnings.append("Warianty OCR dały różne odczyty. Sprawdź wskazanie na zdjęciu.")
 
-    if candidate is None:
-        warnings.append("Nie udało się odczytać żadnej liczby z obrazu.")
-        return RecognitionResponse(
-            model="tesseract",
-            model_version="5",
-            candidates=[],
-            warnings=warnings,
-        )
+    if candidates and candidates[0].raw_value != candidates[0].ocr_text:
+        warnings.append("Odczyt uwzględnia układ bębenków. Sprawdź zera i położenie przecinka.")
 
     return RecognitionResponse(
         model="tesseract",
-        model_version="5",
-        candidates=[candidate],
+        model_version="5-meterly-2",
+        candidates=candidates,
         warnings=warnings,
     )
-
-
-def best_candidate(variants: list[Image.Image]) -> RecognitionCandidate | None:
-    configs = [
-        "--oem 1 --psm 7 -c tessedit_char_whitelist=0123456789,.",
-        "--oem 1 --psm 8 -c tessedit_char_whitelist=0123456789,.",
-        "--oem 1 --psm 13 -c tessedit_char_whitelist=0123456789,.",
-    ]
-    best: tuple[tuple[int, Decimal], RecognitionCandidate] | None = None
-
-    for variant in variants:
-        for config in configs:
-            texts: list[str] = []
-            confidences: list[Decimal] = []
-
-            raw_text = pytesseract.image_to_string(variant, config=config).strip()
-            if raw_text:
-                texts.append(raw_text)
-
-            data = pytesseract.image_to_data(variant, output_type=Output.DICT, config=config)
-            for text, confidence in zip(data["text"], data["conf"]):
-                cleaned = (text or "").strip()
-                if not cleaned:
-                    continue
-
-                texts.append(cleaned)
-                try:
-                    conf_value = Decimal(str(confidence))
-                except InvalidOperation:
-                    continue
-
-                if conf_value >= 0:
-                    confidences.append(conf_value)
-
-            candidate = candidate_from_texts(texts, confidences)
-            if candidate is None:
-                continue
-
-            score = (len(candidate.raw_value), candidate.confidence)
-            if best is None or score > best[0]:
-                best = (score, candidate)
-
-    return best[1] if best is not None else None
-
-
-def build_variants(source: Image.Image) -> list[Image.Image]:
-    crops = [
-        source,
-        crop_ratio(source, 0.16, 0.10, 0.86, 0.48),
-        crop_ratio(source, 0.20, 0.14, 0.80, 0.40),
-    ]
-
-    variants: list[Image.Image] = []
-    for crop in crops:
-        variants.extend(preprocess_variants(crop))
-
-    return variants
-
-
-def preprocess_variants(image: Image.Image) -> list[Image.Image]:
-    grayscale = ImageOps.autocontrast(image.convert("L"))
-    enlarged = grayscale.resize((grayscale.width * 4, grayscale.height * 4))
-
-    variants = [
-        enlarged.filter(ImageFilter.SHARPEN),
-        ImageEnhance.Sharpness(enlarged).enhance(2),
-        enlarged.filter(ImageFilter.MedianFilter(size=3)),
-    ]
-
-    for threshold in (130, 150, 170):
-        variants.append(enlarged.point(lambda pixel, threshold=threshold: 255 if pixel > threshold else 0))
-
-    return variants
-
-
-def crop_ratio(image: Image.Image, left: float, top: float, right: float, bottom: float) -> Image.Image:
-    width, height = image.size
-    box = (
-        int(width * left),
-        int(height * top),
-        int(width * right),
-        int(height * bottom),
-    )
-    return image.crop(box)
 
 
 def crop_image(image: Image.Image, left: int, top: int, width: int, height: int) -> Image.Image:
@@ -175,70 +94,86 @@ def crop_image(image: Image.Image, left: int, top: int, width: int, height: int)
     return image.crop(box)
 
 
-def candidate_from_texts(texts: Iterable[str], confidences: list[Decimal]) -> RecognitionCandidate | None:
-    raw_text = " ".join(texts).strip()
-    if raw_text == "":
+def parse_candidate(text: str, score: int, *, ocr_text: str | None = None) -> RecognitionCandidate | None:
+    # Symfony stores DECIMAL(20, 6). Never concatenate separate OCR tokens.
+    raw = text.strip()
+    if not re.fullmatch(r"[0-9]{1,14}(?:[.,][0-9]{1,6})?", raw) or not 0 <= score <= 100:
         return None
-
-    numeric_chunks = re.findall(r"\d[\d\s,\.]*\d|\d", raw_text.replace("\n", " "))
-    if not numeric_chunks:
-        return None
-
-    best_value: Decimal | None = None
-    best_raw = ""
-    for chunk in numeric_chunks:
-        normalized = normalize_decimal_text(chunk)
-        if normalized is None:
-            continue
-
-        compact = chunk.replace(" ", "")
-        if best_value is None or len(compact) > len(best_raw):
-            best_value = normalized
-            best_raw = compact
-
-    if best_value is None:
-        return None
-
-    confidence = Decimal("0")
-    if confidences:
-        confidence = (sum(confidences, Decimal("0")) / Decimal(len(confidences))) / Decimal("100")
-    confidence = max(Decimal("0"), min(Decimal("1"), confidence))
-
     return RecognitionCandidate(
-        raw_value=best_raw,
-        normalized_value=best_value,
-        confidence=confidence.quantize(Decimal("0.0001")),
+        raw_value=raw,
+        ocr_text=ocr_text or raw,
+        normalized_value=Decimal(raw.replace(",", ".")),
+        confidence=(Decimal(score) / 100).quantize(Decimal("0.0001")),
     )
 
 
-def normalize_decimal_text(raw_text: str) -> Decimal | None:
-    cleaned = re.sub(r"[^0-9,.\-]", "", raw_text.replace(" ", ""))
-    if cleaned == "":
-        return None
+def rank_candidates(votes: list[RecognitionCandidate]) -> list[RecognitionCandidate]:
+    groups: dict[Decimal, list[RecognitionCandidate]] = {}
+    for vote in votes:
+        groups.setdefault(vote.normalized_value, []).append(vote)
+    ranked = sorted(
+        (group for group in groups.values() if len(group) >= 2),
+        key=lambda group: (len(group), sum(v.confidence for v in group) / len(group)),
+        reverse=True,
+    )
+    return [max(group, key=lambda v: v.confidence) for group in ranked[:3]]
 
-    if cleaned.count(",") > 0 and cleaned.count(".") > 0:
-        last_comma = cleaned.rfind(",")
-        last_dot = cleaned.rfind(".")
-        if last_comma > last_dot:
-            cleaned = cleaned.replace(".", "").replace(",", ".")
-        else:
-            cleaned = cleaned.replace(",", "")
-    elif cleaned.count(",") > 0:
-        cleaned = cleaned.replace(",", ".")
 
-    if cleaned.count("-") > 1:
-        return None
-    if cleaned.startswith("-"):
-        unsigned = cleaned[1:]
-    else:
-        unsigned = cleaned
+def ocr_line(image: Image.Image, mode: int, digits_only: bool = False) -> tuple[str, int] | None:
+    config = f"--oem 1 --psm {mode}"
+    if digits_only:
+        config += " -c tessedit_char_whitelist=0123456789"
+    data = pytesseract.image_to_data(image, output_type=Output.DICT, config=config, timeout=3)
+    words = [(word.strip(), score) for word, score in zip(data["text"], data["conf"]) if word.strip()]
+    return words[0] if len(words) == 1 else None
 
-    if not re.fullmatch(r"\d+(\.\d+)?", unsigned):
-        return None
 
-    try:
-        value = Decimal(cleaned)
-    except InvalidOperation:
-        return None
+def read_meter(source: Image.Image) -> list[RecognitionCandidate]:
+    source.thumbnail((1600, 1600))
+    if min(source.size) < 12:
+        return []
+    patches = windows(source)
+    if patches is None:
+        return rank_candidates(plain_votes(source))
 
-    return value
+    fraction = fractional_digits(patches)
+    if fraction is None:
+        return []
+    votes = []
+    for threshold in (110, 160):
+        line = digit_line(patches, threshold)
+        if line is None:
+            continue
+        leading, image = line
+        for mode in (7, 8):
+            result = ocr_line(image, mode, digits_only=True)
+            if result is None:
+                continue
+            text, score = result
+            digits = "0" * leading + text
+            if len(digits) != len(patches):
+                continue
+            if fraction:
+                digits = digits[:-fraction] + "." + digits[-fraction:]
+            candidate = parse_candidate(digits, score, ocr_text=text)
+            if candidate:
+                votes.append(candidate)
+    return rank_candidates(votes)
+
+
+def plain_votes(source: Image.Image) -> list[RecognitionCandidate]:
+    gray = ImageOps.autocontrast(source.convert("L"))
+    gray.thumbnail((1200, 800))
+    if gray.width < 600:
+        scale = min(600 / gray.width, 800 / gray.height)
+        gray = gray.resize((round(gray.width * scale), round(gray.height * scale)))
+
+    # Single-word mode and a digit whitelist can silently join separate
+    # numbers. Only use them above, where each drum has been located.
+    votes = []
+    for variant in (gray, gray.point(lambda v: 255 if v > 140 else 0)):
+        for mode in (7, 11) if gray.width >= 2 * gray.height else (11,):
+            result = ocr_line(variant, mode)
+            if result and (candidate := parse_candidate(*result)):
+                votes.append(candidate)
+    return votes

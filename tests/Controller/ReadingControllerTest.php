@@ -5,13 +5,21 @@ declare(strict_types=1);
 namespace App\Tests\Controller;
 
 use App\Entity\Meter;
+use App\Entity\MeterPhoto;
 use App\Entity\MeterReading;
 use App\Entity\MeterRegister;
 use App\Entity\ReadingSession;
+use App\Entity\RecognitionAttempt;
 use App\Enum\MeterRegisterKind;
 use App\Enum\MeterUnit;
 use App\Enum\ReadingSessionStatus;
 use App\Enum\UtilityType;
+use App\Service\MeterPhotoStorage;
+use App\Service\ReadingPhotoWorkflow;
+use App\Service\ReadingSessionManager;
+use App\Service\Recognition\MeterReadingRecognizerInterface;
+use App\Service\Recognition\RecognitionCandidateData;
+use App\Service\Recognition\RecognitionResult;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -304,17 +312,8 @@ final class ReadingControllerTest extends WebTestCase
         $entityManager->clear();
         $client->request('GET', '/readings');
         $content = (string) $client->getResponse()->getContent();
-        $matches = [];
-        self::assertSame(
-            1,
-            preg_match(
-                '~<form[^>]+action="'.preg_quote($action, '~').'"[^>]*>.*?<input[^>]+name="_token"[^>]+value="([^"]+)"~s',
-                $content,
-                $matches,
-            ),
-        );
-        $token = $matches[1];
-
+        self::assertStringNotContainsString('action="'.$action.'"', $content);
+        // Replay the original form, as from a stale browser tab.
         $client->request('POST', $action, [
             '_token' => $token,
             'confirmedValue' => '11.000000',
@@ -363,7 +362,8 @@ final class ReadingControllerTest extends WebTestCase
 
         $client->request('GET', '/readings');
         $content = (string) $client->getResponse()->getContent();
-        $token = $this->extractToken($content, $photoAction);
+        self::assertStringNotContainsString('action="'.$photoAction.'"', $content);
+        self::assertStringContainsString('Do potwierdzenia', $content);
         $photoPath = $this->createTestImage();
 
         $client->request('POST', $photoAction, [
@@ -425,6 +425,8 @@ final class ReadingControllerTest extends WebTestCase
         $reading = $entityManager->find(MeterReading::class, $readingId);
         self::assertInstanceOf(MeterReading::class, $reading);
         self::assertNotNull($reading->getPhoto());
+        self::assertSame(1, $entityManager->getRepository(ReadingSession::class)->count([]));
+        self::assertSame($reading->getSession(), $reading->getPhoto()->getSession());
         self::assertSame(ReadingSessionStatus::Open, $reading->getSession()->getStatus());
 
         $client->request('GET', sprintf('/readings/%d/edit', $readingId));
@@ -446,7 +448,7 @@ final class ReadingControllerTest extends WebTestCase
 
         $photo = $confirmedReading->getPhoto();
         if ($photo instanceof \App\Entity\MeterPhoto) {
-            @unlink(self::getContainer()->getParameter('kernel.project_dir').'/public/'.$photo->getStoragePath());
+            @unlink(self::getContainer()->getParameter('kernel.project_dir').'/var/'.$photo->getStoragePath());
         }
     }
 
@@ -537,7 +539,7 @@ final class ReadingControllerTest extends WebTestCase
         self::assertSame(1600, $photo->getRecognitionAreaHeight());
         self::assertSame('image/jpeg', $photo->getMimeType());
         self::assertStringEndsWith('.jpg', $photo->getStoragePath());
-        $storedPath = self::getContainer()->getParameter('kernel.project_dir').'/public/'.$photo->getStoragePath();
+        $storedPath = self::getContainer()->getParameter('kernel.project_dir').'/var/'.$photo->getStoragePath();
         self::assertFileExists($storedPath);
         $storedImageInfo = getimagesize($storedPath);
         self::assertIsArray($storedImageInfo);
@@ -580,6 +582,215 @@ final class ReadingControllerTest extends WebTestCase
 
         $entityManager->clear();
         self::assertSame(0, $entityManager->getRepository(MeterReading::class)->count([]));
+    }
+
+    public function testMobileSessionStartsExplicitlyAndOnlyClosesAfterPhotoReview(): void
+    {
+        $client = self::createClient();
+        $this->resetDomainData();
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        $meter = new Meter('tomek', 'Prąd', UtilityType::Electricity);
+        $day = new MeterRegister($meter, 'Dzień', MeterUnit::KilowattHour);
+        $night = new MeterRegister($meter, 'Noc', MeterUnit::KilowattHour);
+        $inactive = new MeterRegister($meter, 'Wyłączony', MeterUnit::KilowattHour);
+        $inactive->deactivate();
+        foreach ([$day, $night, $inactive] as $register) {
+            $meter->addRegister($register);
+        }
+        $manager->persist($meter);
+        $manager->flush();
+        $this->login($client);
+
+        $client->request('GET', '/readings');
+        self::assertSelectorTextContains('form[action="/readings/sessions/open"]', 'Rozpocznij odczyty');
+        $client->submitForm('Rozpocznij odczyty');
+        $client->followRedirect();
+        self::assertSelectorExists('progress[max="2"][value="0"]');
+        self::assertSelectorCount(2, 'input[capture="environment"]');
+        self::assertSelectorNotExists('#register-'.$inactive->getId().' form');
+
+        $action = '/readings/registers/'.$day->getId().'/photo';
+        $token = $this->extractToken((string) $client->getResponse()->getContent(), $action);
+        $client->request('POST', $action, [
+            '_token' => $token, 'cropLeft' => '0', 'cropTop' => '0',
+            'cropWidth' => '10000', 'cropHeight' => '10000',
+        ], [
+            'photo' => new UploadedFile($this->createTestImage(), 'camera.jpg', 'image/jpeg', null, true),
+        ]);
+        self::assertResponseRedirects();
+        $id = $this->extractRedirectReadingId($client->getResponse()->headers->get('Location'));
+        self::assertNotNull($id);
+        $client->followRedirect();
+        self::assertSelectorExists('img[src="/readings/'.$id.'/photo"]');
+        self::assertSelectorExists('input[name="confirmedValue"][inputmode="decimal"]');
+        $client->request('GET', '/readings/'.$id.'/photo');
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('Content-Type', 'image/jpeg');
+
+        $client->request('GET', '/readings');
+        self::assertSelectorExists('progress[value="0"]');
+        self::assertSelectorTextContains('#register-'.$day->getId().' a', 'Sprawdź');
+        $manual = '/readings/registers/'.$night->getId().'/new';
+        $client->request('POST', $manual, [
+            '_token' => $this->extractToken((string) $client->getResponse()->getContent(), $manual),
+            'confirmedValue' => '45,678', 'measuredAt' => '2026-07-11T10:00',
+        ]);
+        $client->followRedirect();
+        self::assertSelectorExists('progress[value="1"]');
+        self::assertSelectorTextContains('#register-'.$night->getId(), '45.678');
+        $client->clickLink('Sprawdź');
+        $client->submitForm('Potwierdź odczyt', ['confirmedValue' => '60,123']);
+        $client->followRedirect();
+        self::assertSelectorNotExists('progress');
+        self::assertSelectorTextContains('.alert-success', 'Sesja zakończona');
+        $reading = self::getContainer()->get(EntityManagerInterface::class)->find(MeterReading::class, $id);
+        self::assertSame('60.123000', $reading->getConfirmedValue());
+        self::assertTrue($reading->getSession()->isClosed());
+        @unlink(self::getContainer()->getParameter('kernel.project_dir').'/var/'.$reading->getPhoto()->getStoragePath());
+    }
+
+    public function testAnotherOwnersPhotoCannotBeOpenedByReadingId(): void
+    {
+        $client = self::createClient();
+        $this->resetDomainData();
+        $this->login($client);
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        $meter = new Meter('other', 'Private', UtilityType::Water);
+        $register = new MeterRegister($meter, 'Water', MeterUnit::CubicMeter);
+        $meter->addRegister($register);
+        $manager->persist($meter);
+
+        $storage = self::getContainer()->get(\App\Service\MeterPhotoStorage::class);
+        $photo = $storage->store(
+            new UploadedFile($this->createTestImage(), 'camera.jpg', 'image/jpeg', null, true),
+            'other', $register, null, new \App\Service\Recognition\RecognitionCrop(0, 0, 10000, 10000),
+        );
+        try {
+            $reading = new MeterReading($register, null, $photo, new \DateTimeImmutable());
+            $manager->persist($photo);
+            $manager->persist($reading);
+            $manager->flush();
+            self::assertFileExists($storage->absolutePath($photo));
+            self::assertFileDoesNotExist(self::getContainer()->getParameter('kernel.project_dir').'/public/'.$photo->getStoragePath());
+            $client->request('GET', '/readings/'.$reading->getId().'/photo');
+            self::assertResponseStatusCodeSame(404);
+        } finally {
+            unlink($storage->absolutePath($photo));
+        }
+    }
+
+    public function testReplacingPhotoKeepsReadingAndRequiresFreshConfirmation(): void
+    {
+        $client = self::createClient();
+        $client->disableReboot();
+        $this->resetDomainData();
+        $this->login($client);
+        $container = self::getContainer();
+        $manager = $container->get(EntityManagerInterface::class);
+        $storage = $container->get(MeterPhotoStorage::class);
+        $recognizer = $this->createMock(MeterReadingRecognizerInterface::class);
+        $recognizer->expects(self::exactly(3))->method('recognize')->willReturn(
+            new RecognitionResult('test', 'mock', '1', [
+                new RecognitionCandidateData('100', '100.000000', '0.9000'),
+            ], [], ['text' => '100']),
+            new RecognitionResult('test', 'mock', '1', [
+                new RecognitionCandidateData('25,123', '25.123000', '0.7500'),
+            ]),
+            new RecognitionResult('test', 'mock', '1', []),
+        );
+        $container->set(ReadingPhotoWorkflow::class, new ReadingPhotoWorkflow(
+            $manager, $storage, $recognizer, $container->get(ReadingSessionManager::class),
+        ));
+
+        $meter = new Meter('tomek', 'Kuchnia', UtilityType::Water);
+        $register = new MeterRegister($meter, 'Woda', MeterUnit::CubicMeter);
+        $meter->addRegister($register);
+        $manager->persist($meter);
+        $manager->flush();
+
+        $content = static fn (): string => (string) $client->getResponse()->getContent();
+        $upload = function (string $url, string $token, int $width = 10000) use ($client): void {
+            $client->request('POST', $url, [
+                '_token' => $token, 'cropLeft' => '0', 'cropTop' => '0',
+                'cropWidth' => (string) $width, 'cropHeight' => '10000',
+            ], [
+                'photo' => new UploadedFile($this->createTestImage(), 'camera.jpg', 'image/jpeg', null, true),
+            ]);
+        };
+        $client->request('GET', '/readings');
+        $create = '/readings/registers/'.$register->getId().'/photo';
+        $upload($create, $this->extractToken($content(), $create));
+        self::assertResponseRedirects();
+        $id = $this->extractRedirectReadingId($client->getResponse()->headers->get('Location'));
+        $edit = '/readings/'.$id.'/edit';
+        $replace = '/readings/'.$id.'/replace-photo';
+        $client->followRedirect();
+        self::assertSelectorTextContains('.reading-replace summary', 'Zmień zdjęcie');
+        self::assertSelectorExists('.reading-replace input[capture="environment"]');
+        self::assertSelectorExists('input[name="confirmedValue"][value="100.000"]');
+        $firstToken = $this->extractToken($content(), $replace);
+        $oldConfirmation = $this->extractToken($content(), $edit);
+        $manager->clear();
+        $first = $manager->find(MeterReading::class, $id);
+        $originalPhoto = $first->getPhoto()->getId();
+        $originalAttempt = $first->getRecognitionCandidate()->getAttempt()->getId();
+
+        $upload($replace, 'invalid');
+        self::assertResponseRedirects($edit);
+        $upload($replace, $firstToken, 0);
+        self::assertResponseRedirects($edit);
+        $manager->clear();
+        self::assertSame($originalPhoto, $manager->find(MeterReading::class, $id)->getPhoto()->getId());
+
+        $upload($replace, $firstToken, 8000);
+        self::assertResponseRedirects($edit);
+        $client->followRedirect();
+        self::assertSelectorExists('input[name="confirmedValue"][value="25.123"]');
+        $secondToken = $this->extractToken($content(), $replace);
+        $manager->clear();
+        $second = $manager->find(MeterReading::class, $id);
+        self::assertNotSame($originalPhoto, $second->getPhoto()->getId());
+        self::assertSame(8000, $second->getPhoto()->getRecognitionAreaWidth());
+        self::assertSame($first->getSession()->getId(), $second->getSession()->getId());
+        self::assertSame($first->getRegister()->getId(), $second->getRegister()->getId());
+        self::assertEquals($first->getMeasuredAt(), $second->getMeasuredAt());
+        self::assertSame('0.7500', $second->getRecognizedConfidence());
+        self::assertSame($second->getPhoto(), $second->getRecognitionCandidate()->getAttempt()->getPhoto());
+        self::assertSame(['text' => '100'], $manager->find(RecognitionAttempt::class, $originalAttempt)->getRawResult());
+
+        $upload($replace, $firstToken);
+        self::assertResponseRedirects($edit);
+        $client->request('POST', $edit, [
+            '_token' => $oldConfirmation, 'confirmedValue' => '100', 'measuredAt' => '2026-07-11T10:00',
+        ]);
+        self::assertResponseIsSuccessful();
+        $upload($replace, $secondToken, 5000);
+        self::assertResponseRedirects($edit);
+        $client->followRedirect();
+        $manager->clear();
+        $third = $manager->find(MeterReading::class, $id);
+        self::assertNull($third->getRecognitionCandidate());
+        self::assertNull($third->getRecognizedValue());
+        self::assertNull($third->getRecognizedConfidence());
+        self::assertNull($third->getConfirmedValue());
+        self::assertTrue($third->getSession()->isOpen());
+        self::assertSame(0, $third->getSession()->getConfirmedReadingCount());
+        self::assertSame(1, $manager->getRepository(MeterReading::class)->count([]));
+        self::assertSame(3, $manager->getRepository(RecognitionAttempt::class)->count([]));
+
+        $client->submitForm('Potwierdź odczyt', ['confirmedValue' => '25,125']);
+        self::assertResponseRedirects('/readings');
+        $upload($replace, $secondToken);
+        self::assertResponseStatusCodeSame(404);
+        $manager->clear();
+        $confirmed = $manager->find(MeterReading::class, $id);
+        self::assertSame('25.125000', $confirmed->getConfirmedValue());
+        self::assertTrue($confirmed->getSession()->isClosed());
+        $photos = $manager->getRepository(MeterPhoto::class)->findBy(['session' => $confirmed->getSession()]);
+        self::assertCount(3, $photos);
+        foreach ($photos as $photo) {
+            unlink($storage->absolutePath($photo));
+        }
     }
 
     private function resetDomainData(): void
@@ -646,7 +857,6 @@ final class ReadingControllerTest extends WebTestCase
         self::assertIsInt($text);
         imagestring($image, 5, 8, 12, '1474', $text);
         imagejpeg($image, $path, 90);
-        imagedestroy($image);
 
         return $path;
     }

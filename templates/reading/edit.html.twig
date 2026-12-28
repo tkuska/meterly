@@ -1,62 +1,56 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Edycja odczytu | Meterly{% endblock %}
+{% set pending = reading.confirmedValue is null %}
+{% set register = reading.register %}
+{% block title %}{{ pending ? 'Potwierdź odczyt' : 'Edytuj odczyt' }} | Meterly{% endblock %}
 
 {% block body %}
-    <div class="d-flex flex-column flex-md-row align-items-md-start justify-content-md-between gap-3 mb-4">
-        <div>
-            <p class="text-uppercase small fw-bold text-teal mb-1">Odczyty</p>
-            <h1 class="display-title mb-2">Edycja odczytu</h1>
-            <p class="text-secondary mb-0">{{ reading.register.meter.name }} / {{ reading.register.name }}</p>
+<div class="reading-shell reading-review">
+    <header class="d-flex align-items-center gap-2 mb-3">
+        <a class="btn btn-light text-teal" href="{{ path('app_reading_index') }}" aria-label="Lista liczników"><i class="bi bi-arrow-left"></i></a>
+        <div class="flex-grow-1 text-break">
+            <h1 class="h5 fw-bold mb-1">{{ register.meter.name }}</h1>
+            <p class="text-secondary small mb-0">{{ register.name }}{% if register.meter.serialNumber %} · Nr {{ register.meter.serialNumber }}{% endif %}</p>
         </div>
-        <a class="btn btn-outline-secondary align-self-start" href="{{ path('app_reading_index') }}"><i class="bi bi-arrow-left me-2"></i>Wróć</a>
-    </div>
-
-    <section class="card border-0 shadow-sm">
-        <div class="card-body p-4 p-lg-5">
-            {% if reading.photo %}
-                <div class="mb-4">
-                    <p class="text-uppercase small fw-bold text-teal mb-2">Zdjęcie</p>
-                    <img class="img-fluid rounded-3 border" src="{{ asset(reading.photo.storagePath) }}" alt="Zdjęcie licznika">
-                </div>
+        {% if reading.photo %}
+            <a class="btn btn-light text-teal" href="{{ path('app_reading_photo', {id: reading.id}) }}" target="_blank" rel="noopener" aria-label="Powiększ zdjęcie"><i class="bi bi-zoom-in"></i></a>
+        {% endif %}
+    </header>
+    <section class="card border-0 shadow-sm p-3 p-sm-4">
+        {% if reading.photo %}
+            <a class="reading-image" href="{{ path('app_reading_photo', {id: reading.id}) }}" target="_blank" rel="noopener" aria-label="Powiększ zdjęcie">
+                <img src="{{ path('app_reading_photo', {id: reading.id}) }}" alt="Zdjęcie licznika">
+            </a>
+        {% endif %}
+        {% if replacement_form %}
+            <details class="reading-replace">
+                <summary class="btn btn-outline-secondary w-100">
+                    <i class="bi bi-camera me-2" aria-hidden="true"></i>Zmień zdjęcie
+                    <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
+                </summary>
+                {% include 'reading/_capture.html.twig' with {register: register, photo_form: replacement_form} only %}
+            </details>
+        {% endif %}
+        {{ form_start(form) }}
+            {{ form_errors(form) }}
+            {% if reading.recognizedValue is not null %}
+                <p class="small mb-2 text-secondary">Rozpoznano <strong class="text-teal">{{ reading.recognizedValue|format_decimal(register.scale) }} {{ register.unit.value }}</strong>
+                    {% if reading.recognizedConfidence is not null %} · Pewność OCR {{ (reading.recognizedConfidence * 100)|round }}%{% endif %}
+                </p>
             {% endif %}
-            {% if reading.recognizedValue %}
-                <div class="alert alert-info">
-                    Wynik rozpoznania maszynowego pozostanie zachowany:
-                    <strong>{{ reading.recognizedValue|format_decimal(reading.register.scale) }}</strong>
-                    {% if reading.recognizedConfidence %}
-                        <span class="text-secondary">pewność {{ reading.recognizedConfidence }}</span>
-                    {% endif %}
-                </div>
-            {% endif %}
-
-            {{ form_start(form) }}
-                {{ form_errors(form) }}
-
-                <div class="row g-3">
-                    <div class="col-12 col-md-6">
-                        {{ form_label(form.confirmedValue) }}
-                        <div class="input-group">
-                            {{ form_widget(form.confirmedValue, {
-                                attr: {
-                                    class: 'form-control' ~ (form.confirmedValue.vars.valid ? '' : ' is-invalid')
-                                }
-                            }) }}
-                            <span class="input-group-text">{{ reading.register.unit.value }}</span>
-                        </div>
-                        {{ form_errors(form.confirmedValue) }}
-                    </div>
-
-                    <div class="col-12 col-md-6">
-                        {{ form_row(form.measuredAt) }}
-                    </div>
-                </div>
-
-                <div class="d-flex flex-wrap gap-2 mt-4">
-                    <button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-2"></i>Zapisz</button>
-                    <a class="btn btn-outline-secondary" href="{{ path('app_reading_index') }}"><i class="bi bi-x-lg me-2"></i>Anuluj</a>
-                </div>
-            {{ form_end(form) }}
-        </div>
+            {{ form_label(form.confirmedValue, pending ? (reading.recognizedValue is null ? 'Wpisz stan ze zdjęcia' : 'Sprawdź lub popraw stan') : 'Stan licznika', {label_attr: {class: 'form-label fw-bold'}}) }}
+            <div class="input-group input-group-lg">
+                {{ form_widget(form.confirmedValue, {attr: {class: 'form-control fw-semibold' ~ (form.confirmedValue.vars.valid ? '' : ' is-invalid'), autocomplete: 'off'}}) }}
+                <span class="input-group-text">{{ register.unit.value }}</span>
+            </div>
+            {{ form_errors(form.confirmedValue) }}
+            <button class="btn btn-primary w-100 fw-bold mt-3" type="submit"><i class="bi bi-check2 me-2"></i>{{ pending ? 'Potwierdź odczyt' : 'Zapisz zmiany' }}</button>
+            <details class="reading-option mt-2" {% if not form.measuredAt.vars.valid %}open{% endif %}>
+                <summary><i class="bi bi-calendar3 me-2"></i>{{ reading.measuredAt|date('d.m.Y · H:i') }} <span class="text-teal ms-auto">Zmień</span></summary>
+                {{ form_row(form.measuredAt) }}
+            </details>
+        {{ form_end(form) }}
     </section>
+    {% if pending %}<p class="small text-center text-secondary mt-3">Po potwierdzeniu wrócisz do listy liczników.</p>{% endif %}
+</div>
 {% endblock %}

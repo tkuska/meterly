@@ -13,6 +13,13 @@ services:
       DATABASE_URL: postgresql://meterly:meterly@db:5432/meterly?serverVersion=16&charset=utf8
       MESSENGER_TRANSPORT_DSN: doctrine://default?auto_setup=1
       RECOGNITION_SERVICE_URL: http://recognition:8000
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 10s
+      timeout: 3s
+      retries: 5
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -66,7 +73,7 @@ services:
         condition: service_healthy
 
   web:
-    image: caddy:2.10-alpine
+    image: caddy:2.11.9-alpine
     ports:
       - "8080:80"
     volumes:
@@ -75,10 +82,11 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
   db:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_DB: meterly
       POSTGRES_USER: meterly

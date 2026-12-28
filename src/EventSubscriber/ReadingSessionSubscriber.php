@@ -33,7 +33,7 @@ final class ReadingSessionSubscriber implements EventSubscriberInterface
             return;
         }
 
-        $this->readingSessionManager->ensureOpenSession($user->getUserIdentifier());
+        $this->readingSessionManager->syncOpenSession($user->getUserIdentifier());
         $this->entityManager->flush();
     }
 }

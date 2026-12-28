@@ -19,6 +19,23 @@ final class MeterPhotoStorage
     ) {
     }
 
+    public function absolutePath(MeterPhoto $photo): string
+    {
+        $path = $photo->getStoragePath();
+        // Older photos were stored under public/uploads.
+        $root = str_starts_with($path, 'uploads/') ? '/public/' : '/var/';
+
+        return $this->projectDir.$root.$path;
+    }
+
+    public function discardUpload(MeterPhoto $photo): void
+    {
+        $path = $this->absolutePath($photo);
+        if (is_file($path)) {
+            unlink($path);
+        }
+    }
+
     public function store(
         UploadedFile $uploadedFile,
         string $ownerId,
@@ -48,7 +65,7 @@ final class MeterPhotoStorage
 
         $croppedContents = $this->cropToJpeg($path, $recognitionCrop);
         $sha256 = hash('sha256', $croppedContents);
-        $directory = $this->projectDir.'/public/uploads/meter-photos';
+        $directory = $this->projectDir.'/var/meter-photos';
 
         if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
             throw new \RuntimeException('Nie udało się utworzyć katalogu na zdjęcia.');
@@ -64,7 +81,7 @@ final class MeterPhotoStorage
             $ownerId,
             $register,
             $session,
-            'uploads/meter-photos/'.$filename,
+            'meter-photos/'.$filename,
             'image/jpeg',
             strlen($croppedContents),
             $sha256,
@@ -91,39 +108,31 @@ final class MeterPhotoStorage
             throw new \InvalidArgumentException('Plik musi być poprawnym obrazem.');
         }
 
-        try {
-            $sourceWidth = imagesx($source);
-            $sourceHeight = imagesy($source);
-            [$left, $top, $width, $height] = $this->cropPixels($crop, $sourceWidth, $sourceHeight);
-            $cropped = imagecreatetruecolor($width, $height);
-            if (!$cropped instanceof \GdImage) {
-                throw new \RuntimeException('Nie udało się przygotować wycinka zdjęcia.');
-            }
-
-            try {
-                $background = imagecolorallocate($cropped, 255, 255, 255);
-                if ($background !== false) {
-                    imagefilledrectangle($cropped, 0, 0, $width, $height, $background);
-                }
-
-                if (!imagecopy($cropped, $source, 0, 0, $left, $top, $width, $height)) {
-                    throw new \RuntimeException('Nie udało się przyciąć zdjęcia.');
-                }
-
-                ob_start();
-                $saved = imagejpeg($cropped, null, 88);
-                $jpeg = ob_get_clean();
-                if (!$saved || !is_string($jpeg) || $jpeg === '') {
-                    throw new \RuntimeException('Nie udało się zakodować wycinka zdjęcia.');
-                }
-
-                return $jpeg;
-            } finally {
-                imagedestroy($cropped);
-            }
-        } finally {
-            imagedestroy($source);
+        $sourceWidth = imagesx($source);
+        $sourceHeight = imagesy($source);
+        [$left, $top, $width, $height] = $this->cropPixels($crop, $sourceWidth, $sourceHeight);
+        $cropped = imagecreatetruecolor($width, $height);
+        if (!$cropped instanceof \GdImage) {
+            throw new \RuntimeException('Nie udało się przygotować wycinka zdjęcia.');
         }
+
+        $background = imagecolorallocate($cropped, 255, 255, 255);
+        if ($background !== false) {
+            imagefilledrectangle($cropped, 0, 0, $width, $height, $background);
+        }
+
+        if (!imagecopy($cropped, $source, 0, 0, $left, $top, $width, $height)) {
+            throw new \RuntimeException('Nie udało się przyciąć zdjęcia.');
+        }
+
+        ob_start();
+        $saved = imagejpeg($cropped, null, 88);
+        $jpeg = ob_get_clean();
+        if (!$saved || !is_string($jpeg) || $jpeg === '') {
+            throw new \RuntimeException('Nie udało się zakodować wycinka zdjęcia.');
+        }
+
+        return $jpeg;
     }
 
     /**

@@ -15,7 +15,7 @@ This package contains repository instructions, specialized Codex skills and a Do
 ## Docker services
 
 - `web` — Caddy, exposed on `http://localhost:8080`
-- `app` — PHP 8.4 FPM
+- `app` — PHP 8.6 FPM
 - `worker` — Symfony Messenger worker
 - `db` — PostgreSQL 16
 - `recognition` — Python 3.12 + FastAPI

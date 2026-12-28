@@ -3,329 +3,72 @@
 {% block title %}Odczyty | Meterly{% endblock %}
 
 {% block body %}
-    <div class="d-flex flex-column flex-md-row align-items-md-start justify-content-md-between gap-3 mb-4">
-        <div>
-            <p class="text-uppercase small fw-bold text-teal mb-1">Ewidencja</p>
-            <h1 class="display-title mb-2">Odczyty</h1>
-            <p class="text-secondary mb-0">Dodawanie potwierdzonych odczytów dla rejestrów liczników.</p>
-        </div>
-    </div>
+<div class="reading-shell">
+    <header class="d-flex align-items-center justify-content-between gap-2 mb-3">
+        <h1 class="display-title mb-0">Odczyty</h1>
+        <button class="btn btn-link text-teal text-decoration-none px-0" type="button" data-bs-toggle="collapse" data-bs-target="#reading-sessions-collapse" aria-expanded="false" aria-controls="reading-sessions-collapse">
+            <i class="bi bi-clock-history me-2"></i>Archiwum
+        </button>
+    </header>
+    {% include 'reading/_sessions.html.twig' %}
 
-    <section class="card border-0 shadow-sm mb-4">
-        <div class="card-body p-4 d-flex flex-column flex-md-row align-items-md-center justify-content-md-between gap-3">
-            <div>
-                <p class="text-uppercase small fw-bold text-teal mb-1">Sesja odczytów</p>
-                {% if open_session %}
-                    <h2 class="h4 mb-1">{{ open_session.name }}</h2>
-                    <p class="text-secondary mb-0">
-                        Status: otwarta ·
-                        {{ open_session.readings|length }}/{{ open_session.expectedReadingCount }} odczytów
-                    </p>
-                {% else %}
-                    <h2 class="h4 mb-1">Brak aktywnej sesji</h2>
-                    <p class="text-secondary mb-0">Otwórz sesję, aby dodawać odczyty.</p>
-                {% endif %}
-            </div>
-
-            <div class="d-flex flex-wrap gap-2">
-                {% if open_session %}
-                    <form method="post" action="{{ path('app_reading_session_close') }}" data-swal-confirm data-swal-confirm-title="Zamknąć sesję?" data-swal-confirm-text="Po zamknięciu sesji nie będzie można dopisywać nowych odczytów do tej sesji." data-swal-confirm-button="Zamknij">
-                        <input type="hidden" name="_token" value="{{ csrf_token('close_reading_session') }}">
-                        <button class="btn btn-outline-danger" type="submit"><i class="bi bi-lock-fill me-2"></i>Zamknij sesję</button>
-                    </form>
-                {% else %}
-                    <form method="post" action="{{ path('app_reading_session_open') }}">
-                        <input type="hidden" name="_token" value="{{ csrf_token('open_reading_session') }}">
-                        <button class="btn btn-primary" type="submit"><i class="bi bi-unlock-fill me-2"></i>Otwórz sesję</button>
-                    </form>
-                {% endif %}
-                <button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#reading-sessions-collapse" aria-expanded="false" aria-controls="reading-sessions-collapse">
-                    <i class="bi bi-chevron-down me-2"></i>Sesje archiwalne
-                </button>
-            </div>
-        </div>
-    </section>
-
-    <section class="collapse mb-4" id="reading-sessions-collapse">
-        <div class="card border-0 shadow-sm">
-            <div class="card-body p-4">
-            <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-md-between gap-2 mb-3">
-                <div>
-                    <h2 class="h4 mb-1">Sesje</h2>
-                    <p class="text-secondary mb-0">Sesje są grupowane według medium odczytów, które zawierają.</p>
+    {% if total or open_session %}
+        <section class="reading-banner mb-4">
+            {% if open_session %}
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div>
+                        <p class="reading-eyebrow mb-1">Sesja w toku</p>
+                        <h2 class="h5 mb-0">{{ open_session.createdAt|date('d.m.Y · H:i') }}</h2>
+                    </div>
+                    <div class="reading-score">{{ sections.confirmed|length }} <span>/ {{ total }}</span></div>
                 </div>
-                <span class="badge rounded-pill text-bg-light align-self-start align-self-md-center">{{ session_groups|length }} medium</span>
-            </div>
-
-            {% if session_groups is empty %}
-                <div class="empty-state border rounded-3 text-center py-5">
-                    <div class="empty-icon mb-3">S</div>
-                    <h3 class="h5">Brak sesji</h3>
-                    <p class="text-secondary mb-0">Otwórz sesję, aby zacząć rejestrację odczytów.</p>
+                <progress aria-label="Potwierdzone odczyty" max="{{ max(1, total) }}" value="{{ sections.confirmed|length }}"></progress>
+                <div class="d-flex justify-content-between small">
+                    <span>Potwierdzone</span><strong>Pozostało {{ total - sections.confirmed|length }}</strong>
                 </div>
             {% else %}
-                <ul class="nav nav-tabs mb-3" role="tablist">
-                    {% for group in session_groups %}
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link {% if loop.first %}active{% endif %}" id="sessions-{{ group.utilityType.value }}-tab" data-bs-toggle="tab" data-bs-target="#sessions-{{ group.utilityType.value }}" type="button" role="tab" aria-controls="sessions-{{ group.utilityType.value }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">
-                                {{ group.label }}
-                            </button>
-                        </li>
-                    {% endfor %}
-                </ul>
-
-                <div class="tab-content">
-                    {% for group in session_groups %}
-                        <div class="tab-pane fade {% if loop.first %}show active{% endif %}" id="sessions-{{ group.utilityType.value }}" role="tabpanel" aria-labelledby="sessions-{{ group.utilityType.value }}-tab">
-                            <div class="table-responsive">
-                                <table class="table align-middle mb-0">
-                                    <thead class="table-light">
-                                    <tr>
-                                        <th>Nazwa</th>
-                                        <th>Status</th>
-                                        <th>Zakres</th>
-                                        <th>Odczyty</th>
-                                        <th>Akcje</th>
-                                    </tr>
-                                    </thead>
-                                    <tbody>
-                                    {% for session in group.sessions %}
-                                        <tr>
-                                            <td class="fw-semibold">{{ session.name }}</td>
-                                            <td>
-                                                {% if session.isOpen %}
-                                                    <span class="badge text-bg-primary">Otwarta</span>
-                                                {% elseif session.isIncomplete %}
-                                                    <span class="badge text-bg-warning">Niekompletna</span>
-                                                {% else %}
-                                                    <span class="badge text-bg-secondary">Zamknięta</span>
-                                                {% endif %}
-                                            </td>
-                                            <td>
-                                                {% if session.periodStart and session.periodEnd %}
-                                                    {{ session.periodStart|date('Y-m-d') }} do {{ session.periodEnd|date('Y-m-d') }}
-                                                {% else %}
-                                                    -
-                                                {% endif %}
-                                            </td>
-                                            <td>{{ session.readings|length }}/{{ session.expectedReadingCount }}</td>
-                                            <td>
-                                                {% if not session.isOpen %}
-                                                    <form method="post" action="{{ path('app_reading_session_reopen', {id: session.id}) }}" data-swal-confirm data-swal-confirm-title="Otworzyć sesję ponownie?" data-swal-confirm-text="Sesja wróci do stanu roboczego i będzie można poprawiać wpisy." data-swal-confirm-button="Otwórz">
-                                                        <input type="hidden" name="_token" value="{{ csrf_token('reopen_reading_session_' ~ session.id) }}">
-                                                        <button class="btn btn-outline-primary btn-sm" type="submit"><i class="bi bi-arrow-clockwise me-2"></i>Otwórz ponownie</button>
-                                                    </form>
-                                                {% else %}
-                                                    <span class="text-secondary small">Aktywna</span>
-                                                {% endif %}
-                                            </td>
-                                        </tr>
-                                    {% endfor %}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% endif %}
-            </div>
-        </div>
-    </section>
-
-    {% if meter_groups is empty or not has_registers %}
-        <div class="card border-0 shadow-sm">
-            <div class="card-body empty-state text-center py-5">
-                <div class="empty-icon mb-3">O</div>
-                <h2 class="h4">Brak rejestrów do odczytu</h2>
-                <p class="text-secondary mb-4">Najpierw dodaj licznik i przynajmniej jeden rejestr pomiarowy.</p>
-                <a class="btn btn-primary" href="{{ path('app_meter_index') }}"><i class="bi bi-arrow-right-circle me-2"></i>Przejdź do liczników</a>
-            </div>
-        </div>
-    {% else %}
-        <ul class="nav nav-tabs mb-3" role="tablist">
-            {% for group in meter_groups %}
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link {% if loop.first %}active{% endif %}" id="meters-{{ group.utilityType.value }}-tab" data-bs-toggle="tab" data-bs-target="#meters-{{ group.utilityType.value }}" type="button" role="tab" aria-controls="meters-{{ group.utilityType.value }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">
-                        {{ group.label }}
-                    </button>
-                </li>
-            {% endfor %}
-        </ul>
-
-        <div class="tab-content">
-            {% for group in meter_groups %}
-                <div class="tab-pane fade {% if loop.first %}show active{% endif %}" id="meters-{{ group.utilityType.value }}" role="tabpanel" aria-labelledby="meters-{{ group.utilityType.value }}-tab">
-                    <div class="row g-3 g-lg-4">
-                        {% for meter in group.meters %}
-                            {% for register in meter.registers %}
-                                <div class="col-12 col-xl-6">
-                                    <article class="card border-0 shadow-sm h-100">
-                                        <div class="card-body p-4">
-                                            <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
-                                                <div>
-                                                    <p class="text-uppercase small fw-bold text-teal mb-1">{{ meter.name }}</p>
-                                                    <h2 class="h5 mb-1">{{ register.name }}</h2>
-                                                    <p class="text-secondary mb-0">{{ register.unit.value }} · {{ register.kind.value }}</p>
-                                                </div>
-                                                <span class="badge text-bg-light">{{ register.readings|length }} odczyt(y)</span>
-                                            </div>
-
-                                            {% set reading_form = reading_forms[register.id] %}
-                                            {% set photo_form = photo_forms[register.id] %}
-
-                                            {{ form_start(photo_form, {
-                                                attr: {
-                                                    class: 'border rounded-3 p-3 mb-3 bg-light-subtle',
-                                                    'data-photo-crop-editor': ''
-                                                }
-                                            }) }}
-                                                {{ form_widget(photo_form.cropLeft) }}
-                                                {{ form_widget(photo_form.cropTop) }}
-                                                {{ form_widget(photo_form.cropWidth) }}
-                                                {{ form_widget(photo_form.cropHeight) }}
-                                                <div class="border rounded-3 p-3 mb-3 bg-white">
-                                                    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
-                                                        <div>
-                                                            <h3 class="h6 mb-1">Odczyt ze zdjęcia</h3>
-                                                            <p class="text-secondary small mb-0">Zrób zdjęcie albo wgraj plik, a system przygotuje odczyt do weryfikacji.</p>
-                                                        </div>
-                                                    </div>
-                                                    <div class="row g-3 align-items-end">
-                                                        <div class="col-12 col-lg-8">
-                                                            {{ form_label(photo_form.photo, null, {
-                                                                id: 'reading-photo-' ~ register.id,
-                                                                label_attr: {class: 'form-label'}
-                                                            }) }}
-                                                            {{ form_widget(photo_form.photo, {
-                                                                attr: {
-                                                                    id: 'reading-photo-' ~ register.id,
-                                                                    class: 'form-control' ~ (photo_form.photo.vars.valid ? '' : ' is-invalid'),
-                                                                    accept: 'image/*',
-                                                                    capture: 'environment',
-                                                                    'data-photo-crop-file': ''
-                                                                }
-                                                            }) }}
-                                                            {{ form_errors(photo_form.photo) }}
-                                                        </div>
-
-                                                        <div class="col-12 col-lg-4 d-grid">
-                                                            <button class="btn btn-outline-primary btn-icon mx-auto" type="submit" data-bs-toggle="tooltip" title="Rozpoznaj zdjęcie" aria-label="Rozpoznaj zdjęcie"><i class="bi bi-camera"></i></button>
-                                                        </div>
-                                                    </div>
-                                                    <div class="mt-3">
-                                                        <div class="recognition-photo-editor" data-photo-crop-stage>
-                                                            <img class="img-fluid d-none" alt="Podgląd zdjęcia" data-photo-crop-image>
-                                                            <div class="recognition-editor-overlay" data-photo-crop-overlay></div>
-                                                            <div class="recognition-photo-placeholder text-center text-secondary" data-photo-crop-placeholder>
-                                                                <i class="bi bi-camera me-1"></i>Wybierz zdjęcie, aby zaznaczyć obszar cyfr.
-                                                            </div>
-                                                        </div>
-                                                        <div class="small text-secondary mt-2">Przeciągnij po podglądzie, aby wyznaczyć obszar odczytu dla tego zdjęcia.</div>
-                                                    </div>
-                                                </div>
-                                            {{ form_end(photo_form) }}
-
-                                            {{ form_start(reading_form, {
-                                                attr: {
-                                                    class: 'border rounded-3 p-3 mb-3 bg-light-subtle'
-                                                }
-                                            }) }}
-                                                <div class="row g-3 align-items-end">
-                                                    <div class="col-12 col-sm-5">
-                                                        {{ form_label(reading_form.confirmedValue, null, {
-                                                            id: 'reading-value-' ~ register.id,
-                                                            label_attr: {class: 'form-label'}
-                                                        }) }}
-                                                        <div class="input-group">
-                                                            {{ form_widget(reading_form.confirmedValue, {
-                                                                attr: {
-                                                                    id: 'reading-value-' ~ register.id,
-                                                                    class: 'form-control' ~ (reading_form.confirmedValue.vars.valid ? '' : ' is-invalid')
-                                                                }
-                                                            }) }}
-                                                            <span class="input-group-text">{{ register.unit.value }}</span>
-                                                        </div>
-                                                        {{ form_errors(reading_form.confirmedValue) }}
-                                                    </div>
-
-                                                    <div class="col-12 col-sm-5">
-                                                        {{ form_label(reading_form.measuredAt, null, {
-                                                            id: 'reading-measured-at-' ~ register.id,
-                                                            label_attr: {class: 'form-label'}
-                                                        }) }}
-                                                        {{ form_widget(reading_form.measuredAt, {
-                                                            attr: {
-                                                                id: 'reading-measured-at-' ~ register.id,
-                                                                class: 'form-control'
-                                                            }
-                                                        }) }}
-                                                        {{ form_errors(reading_form.measuredAt) }}
-                                                    </div>
-
-                                                    <div class="col-12 col-sm-2 d-grid">
-                                                        <button class="btn btn-primary btn-icon mx-auto" type="submit" data-bs-toggle="tooltip" title="Dodaj odczyt" aria-label="Dodaj odczyt"><i class="bi bi-plus-circle"></i></button>
-                                                    </div>
-                                                </div>
-                                            {{ form_end(reading_form) }}
-
-                                            {% if register.readings is empty %}
-                                                <div class="empty-state border rounded-3 text-center py-4">
-                                                    <p class="text-secondary mb-0">Brak odczytów dla tego rejestru.</p>
-                                                </div>
-                                            {% else %}
-                                                <div class="table-responsive">
-                                                    <table class="table table-sm align-middle mb-0">
-                                                        <thead>
-                                                        <tr>
-                                                            <th>Data pomiaru</th>
-                                                            <th>Wartość</th>
-                                                            <th>Status</th>
-                                                            <th>Dodane przez</th>
-                                                            <th>Akcje</th>
-                                                        </tr>
-                                                        </thead>
-                                                        <tbody>
-                                                        {% for reading in register.readings|slice(0, 6) %}
-                                                            <tr>
-                                                                <td>{{ reading.measuredAt|date('Y-m-d H:i') }}</td>
-                                                                <td class="fw-semibold">{{ reading.confirmedValue|format_decimal(register.scale) }} {{ register.unit.value }}</td>
-                                                                <td>
-                                                                    {% if reading.status.value == 'confirmed' %}
-                                                                        <span class="badge text-bg-success">Potwierdzony</span>
-                                                                    {% elseif reading.status.value == 'rejected' %}
-                                                                        <span class="badge text-bg-secondary">Odrzucony</span>
-                                                                    {% else %}
-                                                                        <span class="badge text-bg-warning">Review</span>
-                                                                    {% endif %}
-                                                                </td>
-                                                                <td>{{ reading.confirmedById ?: '-' }}</td>
-                                                                <td>
-                                                                    {% if open_session and reading.session and reading.session.id == open_session.id %}
-                                                                        <div class="d-flex flex-wrap gap-2">
-                                                                            <a class="btn btn-outline-secondary btn-sm btn-icon" href="{{ path('app_reading_edit', {id: reading.id}) }}" data-bs-toggle="tooltip" title="Edytuj odczyt" aria-label="Edytuj odczyt"><i class="bi bi-pencil-square"></i></a>
-                                                                            <form method="post" action="{{ path('app_reading_delete', {id: reading.id}) }}" data-swal-confirm data-swal-confirm-title="Usunąć odczyt?" data-swal-confirm-text="Odczyt zostanie skasowany fizycznie i zniknie z ewidencji." data-swal-confirm-button="Usuń">
-                                                                                <input type="hidden" name="_token" value="{{ csrf_token('delete_reading_' ~ reading.id) }}">
-                                                                                <button class="btn btn-outline-danger btn-sm btn-icon" type="submit" data-bs-toggle="tooltip" title="Usuń odczyt" aria-label="Usuń odczyt"><i class="bi bi-trash3"></i></button>
-                                                                            </form>
-                                                                        </div>
-                                                                    {% else %}
-                                                                        <span class="text-secondary small">Sesja zamknięta</span>
-                                                                    {% endif %}
-                                                                </td>
-                                                            </tr>
-                                                        {% endfor %}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            {% endif %}
-                                        </div>
-                                    </article>
-                                </div>
-                            {% endfor %}
-                        {% endfor %}
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <span class="reading-camera-mark"><i class="bi bi-camera" aria-hidden="true"></i></span>
+                    <div>
+                        <h2 class="h4 mb-1">Nowa sesja</h2>
+                        <p class="mb-0">Wybierz licznik, zrób zdjęcie i potwierdź stan.</p>
                     </div>
                 </div>
-            {% endfor %}
+                <form method="post" action="{{ path('app_reading_session_open') }}">
+                    <input type="hidden" name="_token" value="{{ csrf_token('open_reading_session') }}">
+                    <button class="btn btn-light text-teal fw-bold w-100" type="submit">Rozpocznij odczyty <i class="bi bi-arrow-right ms-2"></i></button>
+                </form>
+            {% endif %}
+        </section>
+    {% else %}
+        <div class="card border-0 shadow-sm text-center p-4">
+            <h2 class="h5">Brak aktywnych rejestrów</h2>
+            <a href="{{ path('app_meter_index') }}">Przejdź do liczników</a>
         </div>
     {% endif %}
+
+    {% set labels = {review: 'Do potwierdzenia', todo: open_session ? 'Wybierz licznik' : 'Twoje liczniki', confirmed: 'Potwierdzone', inactive: 'Nieaktywne'} %}
+    {% for status, rows in sections %}
+        {% if rows %}
+            <section class="mb-4">
+                <h2 class="h5 fw-bold mb-3">{{ labels[status] }} <span class="reading-count">{{ rows|length }}</span></h2>
+                <div class="reading-list">
+                    {% for row in rows %}
+                        {% include 'reading/_register.html.twig' with {
+                            register: row.register, meter: row.register.meter, medium: row.medium,
+                            current: row.reading, status: status, open_session: open_session,
+                            photo_form: photo_forms[row.register.id], reading_form: reading_forms[row.register.id]
+                        } only %}
+                    {% endfor %}
+                </div>
+            </section>
+        {% endif %}
+    {% endfor %}
+    {% if open_session %}
+        <form class="text-center" method="post" action="{{ path('app_reading_session_close') }}" data-swal-confirm data-swal-confirm-title="Zakończyć sesję?" data-swal-confirm-text="Sesja bez wszystkich potwierdzonych odczytów zostanie oznaczona jako niekompletna. Pusta sesja zostanie usunięta." data-swal-confirm-button="Zakończ">
+            <input type="hidden" name="_token" value="{{ csrf_token('close_reading_session') }}">
+            <button class="btn btn-link text-secondary" type="submit"><i class="bi bi-lock me-2"></i>Zakończ wcześniej</button>
+        </form>
+    {% endif %}
+</div>
 {% endblock %}
