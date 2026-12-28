@@ -1,0 +1,45 @@
+<section id="zuzycie-{{ register.id }}" class="meter-chart card border-0 shadow-sm mb-4" aria-labelledby="chart-title-{{ register.id }}"
+         {% if periods %}data-controller="consumption"{% endif %}>
+    <div class="card-body p-3 p-md-4">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+            <h2 class="h5 mb-0" id="chart-title-{{ register.id }}">Zużycie · {{ register.name }}</h2>
+            {% if periods %}
+                <div class="chart-controls" hidden data-consumption-target="controls">
+                    <button class="btn btn-outline-secondary" type="button" aria-label="Wcześniejsze okresy" data-consumption-target="older" data-action="consumption#older">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </button>
+                    <button class="btn btn-outline-secondary" type="button" aria-label="Nowsze okresy" data-consumption-target="newer" data-action="consumption#newer">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </button>
+                </div>
+            {% endif %}
+        </div>
+        {% if periods %}
+            <div class="chart-summary" aria-live="polite" aria-atomic="true" hidden data-consumption-target="summary">
+                <strong data-consumption-target="value"></strong>
+                <span class="text-secondary" data-consumption-target="range"></span>
+                <span class="small text-danger" data-consumption-target="warning"></span>
+            </div>
+            <div class="small text-secondary text-end mt-2 mb-1" hidden data-consumption-target="peak"></div>
+            <div class="chart-bars">
+                {% for period in periods %}
+                    {% set start = period.previousReading.measuredAt|date('d.m.Y') %}
+                    {% set end = period.currentReading.measuredAt|date('d.m.Y') %}
+                    {% set label = period.normal ? period.consumption ~ ' ' ~ register.unit.value : 'Do sprawdzenia' %}
+                    <button type="button" class="chart-point" data-consumption-target="point" aria-pressed="false"
+                            data-value="{{ period.consumption }}" data-warning="{{ period.message }}"
+                            data-action="click->consumption#select focus->consumption#select"
+                            aria-label="{{ start }} – {{ end }} · {{ label }}{{ period.message ? ' · ' ~ period.message }}">
+                        <span class="chart-column" aria-hidden="true"></span>
+                        <span class="chart-dates">{{ start }} – {{ end }}</span>
+                        <span class="chart-amount">{{ label }}</span>
+                        <span class="chart-tick" aria-hidden="true">{{ period.currentReading.measuredAt|date('d.m') }}</span>
+                    </button>
+                {% endfor %}
+            </div>
+            <p class="small text-secondary mt-3 mb-0" hidden data-consumption-target="hint">Wybierz słupek, aby sprawdzić okres i zużycie.</p>
+        {% else %}
+            <p class="text-secondary mt-2 mb-0">Wykres pojawi się po potwierdzeniu odczytów w dwóch zamkniętych sesjach.</p>
+        {% endif %}
+    </div>
+</section>

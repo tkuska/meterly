@@ -41,7 +41,7 @@ final readonly class UtilityTypeGrouping
 
             $groups[] = [
                 'utilityType' => $utilityType,
-                'label' => $this->label($utilityType),
+                'label' => $utilityType->label(),
                 'meters' => $groupMeters,
             ];
         }
@@ -134,7 +134,7 @@ final readonly class UtilityTypeGrouping
 
             foreach ($sessionUtilityTypes as $utilityType) {
                 $groups[$utilityType->value]['utilityType'] = $utilityType;
-                $groups[$utilityType->value]['label'] = $this->label($utilityType);
+                $groups[$utilityType->value]['label'] = $utilityType->label();
                 $groups[$utilityType->value]['sessions'][] = $session;
             }
         }
@@ -164,16 +164,6 @@ final readonly class UtilityTypeGrouping
     public function groupMetersForSelection(array $meters): array
     {
         return $this->groupMeters($meters);
-    }
-
-    public function label(UtilityType $utilityType): string
-    {
-        return match ($utilityType) {
-            UtilityType::Water => 'Woda',
-            UtilityType::Electricity => 'Prąd',
-            UtilityType::Heat => 'Ciepło',
-            UtilityType::Gas => 'Gaz',
-        };
     }
 
     private function sessionSortValue(ReadingSession $session): \DateTimeImmutable

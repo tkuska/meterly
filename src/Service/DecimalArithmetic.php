@@ -19,6 +19,10 @@ final class DecimalArithmetic
         [$integer, $fraction] = array_pad(explode('.', $unsigned, 2), 2, '');
         $integer = ltrim($integer, '0');
         $integer = $integer === '' ? '0' : $integer;
+        if ($scale === 0) {
+            return $negative && $integer !== '0' ? '-'.$integer : $integer;
+        }
+
         $fraction = substr(str_pad($fraction, $scale, '0'), 0, $scale);
         $normalized = $integer.'.'.$fraction;
 
@@ -72,8 +76,7 @@ final class DecimalArithmetic
         $normalized = $this->normalize($value, $scale);
         $negative = str_starts_with($normalized, '-');
         $unsigned = $negative ? substr($normalized, 1) : $normalized;
-        [$integer, $fraction] = explode('.', $unsigned, 2);
-        $scaled = ltrim($integer.$fraction, '0');
+        $scaled = ltrim(str_replace('.', '', $unsigned), '0');
         $scaled = $scaled === '' ? '0' : $scaled;
 
         return $negative && $scaled !== '0' ? '-'.$scaled : $scaled;
@@ -85,6 +88,10 @@ final class DecimalArithmetic
         $absolute = $negative ? substr($value, 1) : $value;
         $absolute = ltrim($absolute, '0');
         $absolute = $absolute === '' ? '0' : $absolute;
+        if ($scale === 0) {
+            return $negative && $absolute !== '0' ? '-'.$absolute : $absolute;
+        }
+
         $padded = str_pad($absolute, $scale + 1, '0', STR_PAD_LEFT);
         $integer = substr($padded, 0, -$scale);
         $fraction = substr($padded, -$scale);

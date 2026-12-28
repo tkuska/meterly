@@ -29,6 +29,7 @@ final class CalculatedMeterControllerTest extends WebTestCase
         $entityManager->flush();
 
         $client->request('GET', '/virtual-meters/new');
+        self::assertSelectorCount(2, 'optgroup[label="Woda"]');
         $content = (string) $client->getResponse()->getContent();
         $token = $this->extractToken($content, '/virtual-meters/new');
 

@@ -11,6 +11,8 @@ use App\Enum\MeterUnit;
 use App\Enum\UtilityType;
 use App\Form\MeterFormType;
 use App\Form\Model\MeterFormModel;
+use App\Repository\MeterOverviewRepository;
+use App\Service\ConsumptionCalculator;
 use App\Service\UtilityTypeGrouping;
 use App\Service\ReadingSessionManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -32,15 +34,13 @@ final class MeterController extends AbstractController
     }
 
     #[Route('', name: 'app_meter_index', methods: ['GET'])]
-    public function index(EntityManagerInterface $entityManager): Response
+    public function index(MeterOverviewRepository $overview): Response
     {
-        $ownerId = $this->ownerId();
-        $meters = $entityManager->getRepository(Meter::class)->findBy(
-            ['ownerId' => $ownerId],
-            ['name' => 'ASC', 'id' => 'ASC'],
-        );
+        $owner = $this->ownerId();
+
         return $this->render('meter/index.html.twig', [
-            'meter_groups' => $this->utilityTypeGrouping->groupMeters($meters),
+            'meter_groups' => $this->utilityTypeGrouping->groupMeters($overview->metersWithRegisters($owner)),
+            'latest' => $overview->latestConfirmedByRegister($owner),
         ]);
     }
 
@@ -91,11 +91,19 @@ final class MeterController extends AbstractController
     }
 
     #[Route('/{id}', name: 'app_meter_show', requirements: ['id' => '\d+'], methods: ['GET'])]
-    public function show(Meter $meter): Response
+    public function show(Meter $meter, MeterOverviewRepository $overview, ConsumptionCalculator $calculator): Response
     {
         $this->denyUnlessOwner($meter);
 
+        $registers = $overview->registersWithHistory($meter);
+        $history = [];
+        foreach ($registers as $register) {
+            $history[$register->getId()] = array_reverse($calculator->calculateRegisterPeriods($register));
+        }
+
         return $this->render('meter/show.html.twig', [
+            'registers' => $registers,
+            'history' => $history,
             'meter' => $meter,
             'register_kinds' => MeterRegisterKind::cases(),
             'meter_units' => MeterUnit::cases(),

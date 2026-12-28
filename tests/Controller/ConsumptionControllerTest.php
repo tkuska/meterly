@@ -40,6 +40,70 @@ final class ConsumptionControllerTest extends WebTestCase
         parent::tearDown();
     }
 
+    public function testMeterCardsUsePolishLabelsAndLatestConfirmedMeasurementPerRegister(): void
+    {
+        $day = $this->register('Kuchnia', UtilityType::Electricity);
+        $meter = $day->getMeter();
+        $meter->addRegister($night = new MeterRegister($meter, 'Noc', MeterUnit::KilowattHour, 0));
+        $this->register('Ogród', UtilityType::Water);
+        $this->register('Kotłownia', UtilityType::Heat);
+        $this->register('Gazomierz', UtilityType::Gas);
+        $foreign = $this->register('Obcy licznik', UtilityType::Water, 'other');
+        $this->session('Późniejszy pomiar', '2026-03-01', [[$day, '25.125'], [$night, '0']]);
+        $this->session('Dopisany później', '2026-02-01', [[$day, '21']]);
+        $this->em->persist(new MeterReading($day, null, null, new \DateTimeImmutable('2026-04-01')));
+        $this->em->flush();
+        $this->em->clear();
+
+        $this->client->request('GET', '/meters');
+        self::assertResponseIsSuccessful();
+        foreach (['water' => ['Woda', 'droplet'], 'electricity' => ['Prąd', 'lightning-charge'],
+            'heat' => ['Ciepło', 'thermometer-half'], 'gas' => ['Gaz', 'fire']] as $type => [$label, $icon]) {
+            self::assertSelectorTextContains("#meters-$type .meter-card", $label);
+            self::assertSelectorExists("#meters-$type .reading-symbol .bi-$icon");
+        }
+        self::assertSelectorTextNotContains('main', 'Obcy licznik');
+        self::assertSelectorTextContains('#meters-water', 'Brak potwierdzonego odczytu');
+        self::assertSelectorTextContains('#meters-electricity', '25.125 kWh');
+        self::assertSelectorTextContains('#meters-electricity', '0 kWh');
+        self::assertSelectorTextContains('#meters-electricity time', '01.03.2026');
+        self::assertSelectorTextNotContains('#meters-electricity', '21.000');
+
+        $this->client->request('GET', '/meters/'.$meter->getId());
+        self::assertSelectorCount(2, '.meter-chart');
+        self::assertSelectorTextContains('#zuzycie-'.$day->getId(), '4.125 kWh');
+        self::assertSelectorTextContains('#zuzycie-'.$night->getId(), 'Wykres pojawi się');
+        $this->client->request('GET', '/meters/'.$foreign->getMeter()->getId());
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testChartUsesClosedSessionsAndDistinguishesZeroFromFallingReadings(): void
+    {
+        $register = $this->register('Podwórko', UtilityType::Water);
+        $this->session('Start', '2026-01-01', [[$register, '10']]);
+        $this->session('Bez zmian', '2026-02-01', [[$register, '10']]);
+        $this->session('Spadek', '2026-03-01', [[$register, '8']]);
+        $open = new ReadingSession('tomek', 'Otwarta', 2);
+        $reading = new MeterReading($register, $open, null, new \DateTimeImmutable('2026-04-01'));
+        $reading->confirm('12', 'tomek');
+        $this->em->persist($open);
+        $this->em->persist($reading);
+        $this->em->flush();
+        $this->em->clear();
+
+        $this->client->request('GET', '/meters');
+        self::assertSelectorTextContains('.meter-value', '12.000 m3');
+        $page = $this->client->request('GET', '/consumption');
+        $link = $page->filter('thead a')->link();
+        self::assertStringEndsWith('#zuzycie-'.$register->getId(), $link->getUri());
+        $this->client->click($link);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(2, '.chart-point');
+        self::assertSelectorTextContains('.chart-point:first-child', '0.000 m3');
+        self::assertSelectorExists('.chart-point:last-child[data-value=""][data-warning*="niższy"]');
+        self::assertSelectorTextNotContains('.meter-chart', '01.04.2026');
+    }
+
     public function testEachUtilityHasItsOwnColumnsPeriodsAndDatesEvenInTheSameSession(): void
     {
         $power = $this->register('Kuchnia', UtilityType::Electricity);

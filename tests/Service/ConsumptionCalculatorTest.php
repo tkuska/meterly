@@ -54,6 +54,19 @@ final class ConsumptionCalculatorTest extends TestCase
         self::assertNull($result->consumption);
     }
 
+    public function testConsumptionForWholeUnitsKeepsAllDigits(): void
+    {
+        $meter = new Meter('tomek', 'Kuchnia', UtilityType::Electricity);
+        $register = new MeterRegister($meter, 'T1', MeterUnit::KilowattHour, 0);
+        $meter->addRegister($register);
+        $first = $this->session('A', '2026-01-01', '2026-01-01');
+        $last = $this->session('B', '2026-02-01', '2026-02-01');
+        $this->reading($register, '120.000000', $first, '2026-01-01');
+        $this->reading($register, '273.000000', $last, '2026-02-01');
+
+        self::assertSame('153', $this->calculator->calculateRegisterPeriods($register)[0]->consumption);
+    }
+
     public function testBuildsPeriodRowsNewestFirstForPivotTable(): void
     {
         $meter = new Meter('tomek', 'Main meter', UtilityType::Water);

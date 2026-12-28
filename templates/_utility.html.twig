@@ -1,0 +1,8 @@
+{% macro icon(type) -%}
+    {% set icons = {water: 'droplet', electricity: 'lightning-charge', gas: 'fire', heat: 'thermometer-half'} -%}
+    <i class="bi bi-{{ icons[type] }}" aria-hidden="true"></i>
+{%- endmacro %}
+
+{% macro symbol(type) -%}
+    <span class="reading-symbol is-{{ type.value }}">{{ _self.icon(type.value) }}</span>
+{%- endmacro %}

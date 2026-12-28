@@ -1,10 +1,12 @@
 import './styles/app.css';
 import { Application } from '@hotwired/stimulus';
 import CaptureController from './controllers/capture_controller.js';
+import ConsumptionController from './controllers/consumption_controller.js';
 import InstallController from './controllers/install_controller.js';
 
 const application = Application.start();
 application.register('capture', CaptureController);
+application.register('consumption', ConsumptionController);
 application.register('install', InstallController);
 
 if (window.isSecureContext && 'serviceWorker' in navigator) {

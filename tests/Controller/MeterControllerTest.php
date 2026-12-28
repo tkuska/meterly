@@ -22,6 +22,7 @@ final class MeterControllerTest extends WebTestCase
         $client->request('GET', '/meters/new');
         self::assertResponseIsSuccessful();
 
+        self::assertSelectorTextContains('select[name="utilityType"] option[value="electricity"]', 'Prąd');
         $client->submitForm('Dodaj', [
             'name' => 'Woda główna',
             'utilityType' => UtilityType::Water->value,

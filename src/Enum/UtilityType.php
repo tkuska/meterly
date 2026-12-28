@@ -11,6 +11,16 @@ enum UtilityType: string
     case Heat = 'heat';
     case Gas = 'gas';
 
+    public function label(): string
+    {
+        return match ($this) {
+            self::Water => 'Woda',
+            self::Electricity => 'Prąd',
+            self::Heat => 'Ciepło',
+            self::Gas => 'Gaz',
+        };
+    }
+
     public function defaultMeterUnit(): MeterUnit
     {
         return match ($this) {

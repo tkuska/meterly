@@ -1,8 +1,8 @@
-{% set icons = {water: 'droplet', electricity: 'lightning-charge', gas: 'fire', heat: 'thermometer-half'} %}
+{% import '_utility.html.twig' as utility %}
 {% set invalid = not photo_form.vars.valid or not reading_form.vars.valid %}
 <details class="reading-item" id="register-{{ register.id }}" name="reading-register" {% if invalid %}open data-reading-error{% endif %}>
     <summary class="reading-row">
-        <span class="reading-symbol is-{{ meter.utilityType.value }}"><i class="bi bi-{{ icons[meter.utilityType.value] }}" aria-hidden="true"></i></span>
+        {{ utility.symbol(meter.utilityType) }}
         <span class="reading-name">
             <strong>{{ meter.name }}</strong>
             <small>{{ medium }}{% if medium != register.name %} · {{ register.name }}{% endif %} · {{ register.unit.value }}</small>

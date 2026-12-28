@@ -15,7 +15,7 @@
     {% if calculated_meters is empty %}
         <div class="card border-0 shadow-sm">
             <div class="card-body empty-state text-center py-5">
-                <div class="empty-icon mb-3">V</div>
+                <div class="empty-icon mb-3"><i class="bi bi-calculator" aria-hidden="true"></i></div>
                 <h2 class="h4">Brak liczników wirtualnych</h2>
                 <p class="text-secondary mb-4">Dodaj licznik wirtualny oparty na sumie lub różnicy rejestrów.</p>
                 <a class="btn btn-primary" href="{{ path('app_calculated_meter_new') }}"><i class="bi bi-plus-circle me-2"></i>Dodaj licznik wirtualny</a>
@@ -28,7 +28,7 @@
                     <article class="card h-100 border-0 shadow-sm">
                         <div class="card-body p-4">
                             <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
-                                <div class="meter-icon">V</div>
+                                <div class="meter-icon"><i class="bi bi-calculator" aria-hidden="true"></i></div>
                                 <span class="badge rounded-pill text-bg-light">{{ calculated_meter.components|length }} komponent(y)</span>
                             </div>
                             <h2 class="h5 text-body mb-2">{{ calculated_meter.name }}</h2>

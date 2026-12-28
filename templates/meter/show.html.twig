@@ -1,4 +1,5 @@
 {% extends 'base.html.twig' %}
+{% import '_utility.html.twig' as utility %}
 
 {% block title %}{{ meter.name }} | Meterly{% endblock %}
 
@@ -7,8 +8,9 @@
         <div>
             <p class="text-uppercase small fw-bold text-teal mb-1">Licznik</p>
             <h1 class="display-title mb-2">{{ meter.name }}</h1>
-            <div class="d-flex flex-wrap gap-2">
-                <span class="badge text-bg-primary-subtle text-primary-emphasis">{{ meter.utilityType.value }}</span>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                {{ utility.symbol(meter.utilityType) }}
+                <span class="fw-semibold">{{ meter.utilityType.label }}</span>
                 {% if meter.serialNumber %}
                     <span class="badge text-bg-secondary-subtle text-secondary-emphasis">SN {{ meter.serialNumber }}</span>
                 {% endif %}
@@ -23,6 +25,10 @@
         </div>
     </div>
 
+    {% for register in registers %}
+        {% include 'meter/_chart.html.twig' with {register: register, periods: history[register.id]} only %}
+    {% endfor %}
+
     <section class="card border-0 shadow-sm mb-4">
         <div class="card-body p-4">
         <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-md-between gap-2 mb-3">
@@ -30,12 +36,12 @@
                 <h2 class="h4 mb-1">Rejestry</h2>
                 <p class="text-secondary mb-0">Kanały pomiarowe tego licznika.</p>
             </div>
-            <span class="badge rounded-pill text-bg-light align-self-start align-self-md-center">{{ meter.registers|length }} pozycji</span>
+            <span class="badge rounded-pill text-bg-light align-self-start align-self-md-center">{{ registers|length }} pozycji</span>
         </div>
 
-        {% if meter.registers is empty %}
+        {% if registers is empty %}
             <div class="empty-state border rounded-3 text-center py-5">
-                <div class="empty-icon mb-3">R</div>
+                <div class="empty-icon mb-3"><i class="bi bi-list-ol" aria-hidden="true"></i></div>
                 <h3 class="h5">Brak rejestrów</h3>
                 <p class="text-secondary mb-0">Dodaj pierwszy rejestr poniżej.</p>
             </div>
@@ -54,7 +60,7 @@
                     </tr>
                     </thead>
                     <tbody>
-                    {% for register in meter.registers %}
+                    {% for register in registers %}
                         <tr>
                             <td>
                                 <input class="form-control" form="edit-register-{{ register.id }}" name="name" value="{{ register.name }}" required>
@@ -159,7 +165,7 @@
         </div>
     </section>
 
-    {% if meter.registers is not empty and is_granted('ROLE_READING_MANAGER') %}
+    {% if registers is not empty and is_granted('ROLE_READING_MANAGER') %}
         <div class="alert alert-info mt-4 shadow-sm">
             Odczyty są teraz osobną sekcją aplikacji.
             <a class="alert-link" href="{{ path('app_reading_index') }}">Przejdź do odczytów</a>.

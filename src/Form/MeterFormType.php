@@ -28,7 +28,7 @@ final class MeterFormType extends AbstractType
             ->add('utilityType', ChoiceType::class, [
                 'label' => 'Medium',
                 'choices' => UtilityType::cases(),
-                'choice_label' => static fn (UtilityType $type): string => $type->value,
+                'choice_label' => static fn (UtilityType $type): string => $type->label(),
                 'choice_value' => static fn (?UtilityType $type): string => $type?->value ?? '',
                 'attr' => ['class' => 'form-select'],
                 'label_attr' => ['class' => 'form-label'],

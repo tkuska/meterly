@@ -7,11 +7,11 @@
     <h1 class="display-title mb-3">Zużycie</h1>
 
     {% if utilities %}
-        {% set icons = {water: 'droplet', electricity: 'lightning-charge', heat: 'thermometer-half', gas: 'fire'} %}
-        <nav class="nav nav-pills consumption-tabs mb-4" aria-label="Rodzaj medium">
+        {% import '_utility.html.twig' as utility %}
+        <nav class="nav nav-pills utility-tabs mb-4" aria-label="Rodzaj medium">
             {% for type, label in utilities %}
                 <a class="nav-link{{ type == selected ? ' active' : '' }}" href="{{ path('app_consumption_index', {type: type}) }}"
-                   {% if type == selected %}aria-current="page"{% endif %}><i class="bi bi-{{ icons[type] }}" aria-hidden="true"></i>{{ label }}</a>
+                   {% if type == selected %}aria-current="page"{% endif %}>{{ utility.icon(type) }}{{ label }}</a>
             {% endfor %}
         </nav>
     {% endif %}
@@ -39,7 +39,9 @@
                         <th scope="col">Okres</th>
                         {% for column in report.registerColumns %}
                             <th scope="col">
-                                <div class="fw-semibold">{{ column.register.meter.name }}</div>
+                                <a class="d-block fw-semibold text-teal text-decoration-none" href="{{ path('app_meter_show', {id: column.register.meter.id, _fragment: 'zuzycie-' ~ column.register.id}) }}">
+                                    {{ column.register.meter.name }} <i class="bi bi-bar-chart" aria-hidden="true"></i><span class="visually-hidden"> – wykres zużycia {{ column.register.name }}</span>
+                                </a>
                                 <div class="text-secondary small">{{ column.register.name }} · {{ column.register.unit.value }}</div>
                             </th>
                         {% endfor %}

@@ -29,7 +29,7 @@ final class ConsumptionController extends AbstractController
         $selected = $types[0] ?? null;
         $labels = [];
         foreach ($types as $type) {
-            $labels[$type->value] = $grouping->label($type);
+            $labels[$type->value] = $type->label();
             if ($type->value === $requested) {
                 $selected = $type;
             }

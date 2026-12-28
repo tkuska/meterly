@@ -2,3 +2,4 @@
 !.gitignore
 !capture_controller.js
 !install_controller.js
+!consumption_controller.js
