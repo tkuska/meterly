@@ -49,17 +49,26 @@ if [[ -z ${SSH_AUTH_SOCK:-} ]]; then eval "$(ssh-agent -s)"; fi
 ssh-add -t 1h ~/.ssh/id_rsa
 ```
 
-W katalogu projektu na swoim komputerze, w Bash lub WSL, wykonaj poniższe polecenia.
+W katalogu projektu na swoim komputerze, w Bash lub WSL, wykonaj kontrolę serwera.
 
 ```bash
 ./docker/deploy.sh check
+```
+
+Jeżeli `check` wyświetli `Przed wdrożeniem użyj init.`, utwórz ustawienia. Jeżeli już istnieją, pomiń ten krok.
+
+```bash
 ./docker/deploy.sh init
+```
+
+Utwórz osobny klucz dla GitHub Actions na **swoim komputerze**. Jeżeli masz już tę parę kluczy, pomiń `ssh-keygen`. Nie nadpisuj istniejącego klucza. Opcja `-N ''` pozwala runnerowi użyć klucza bez interaktywnego pytania o hasło.
+
+```bash
 ssh-keygen -t ed25519 -N '' -C meterly-actions -f ~/.ssh/meterly-actions
 ./docker/deploy.sh github ~/.ssh/meterly-actions.pub
 ```
 
 - `init` zapyta dwukrotnie o nowe hasło do konta Meterly `tomek`. Na serwerze utworzy `~/meterly/shared/.env.prod.local` z hashem hasła, sekretem Symfony i hasłem PostgreSQL. Zachowaj jego zaszyfrowaną kopię. Ponowne wywołanie nie nadpisze ustawień.
-- Jeśli masz już plik `~/.ssh/meterly-actions`, nie nadpisuj go. Użyj istniejącego dedykowanego klucza lub wybierz nową nazwę.
 - `github` odczytuje identyfikator repozytorium z lokalnego `origin`, sprawdza dostęp do `main` z serwera i instaluje [ograniczone polecenie SSH](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT). Ten klucz może wyłącznie zlecić wdrożenie aktualnego commita `main`. Polecenie wyświetli też publiczny wpis do `OVH_SSH_KNOWN_HOSTS`.
 - Po zmianie [skryptu odbierającego](../docker/github-deploy.sh) powtórz polecenie `github` z tym samym plikiem `.pub`. Wpis nie zostanie dodany drugi raz. Przy rotacji klucza usuń także poprzedni wpis `meterly-actions` z `authorized_keys`.
 
@@ -99,13 +108,35 @@ W [Settings → Environments](https://github.com/tkuska/meterly/settings/environ
 | Environment secrets | `OVH_SSH_PRIVATE_KEY` | Pełna zawartość pliku `~/.ssh/meterly-actions` wraz z liniami BEGIN i END |
 | Environment secrets | `OVH_SSH_KNOWN_HOSTS` | Wiersz `meterly-ovh ssh-ed25519 AAAA…` wypisany przez `github`. Alias jest stały również przy porcie innym niż 22 |
 
-Jeśli serwer używa niestandardowego klucza hosta, odczytaj jego **publiczną** część z zaufanej konsoli i poprzedź ją aliasem `meterly-ovh`. Nie wyłączaj weryfikacji klucza hosta.
+### Jak uzupełnić oba sekrety
+
+W środowisku `production` wybierz **Environment secrets → Add environment secret** osobno dla każdego wpisu. W polu **Name** wpisz nazwę sekretu, w **Value** wklej samą wartość. Zapisz przyciskiem **Add secret**. [Instrukcja GitHub](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+**`OVH_SSH_KNOWN_HOSTS`** pozwala runnerowi rozpoznać serwer OVH. Po udanym `./docker/deploy.sh github ~/.ssh/meterly-actions.pub` skopiuj tylko cały wiersz zaczynający się od `meterly-ovh ssh-ed25519 `. Zachowaj alias, bo workflow ustawia `HostKeyAlias=meterly-ovh`. Plik `meterly-actions.pub` identyfikuje klienta i nie nadaje się do tego pola.
+
+Jeśli wynik zniknął z terminala, odtwórz go w **zaufanej konsoli serwera OVH**. Poniższe polecenie odczytuje publiczny klucz hosta i pozwala także porównać wynik ze skryptem.
+
+```bash
+awk 'NR == 1 {print "meterly-ovh", $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Jeżeli wartości się różnią, sprawdź tożsamość hosta przed wdrożeniem. Nie wyłączaj weryfikacji klucza hosta.
+
+**`OVH_SSH_PRIVATE_KEY`** umożliwia runnerowi zalogowanie się ograniczonym kluczem wdrożeniowym. Użyj pliku `~/.ssh/meterly-actions` bez rozszerzenia `.pub`. Zachowaj wszystkie linie od `-----BEGIN OPENSSH PRIVATE KEY-----` do `-----END OPENSSH PRIVATE KEY-----` włącznie. Osobisty klucz administracyjny i Deploy Key do pobierania kodu pozostają poza tym sekretem.
 
 Klucz prywatny możesz wgrać bez kopiowania go do schowka za pomocą [GitHub CLI](https://cli.github.com/manual/gh_secret_set) po zalogowaniu.
 
 ```bash
 gh secret set OVH_SSH_PRIVATE_KEY --env production --repo tkuska/meterly < ~/.ssh/meterly-actions
 ```
+
+Jeżeli używasz WSL i formularza w przeglądarce, na prywatnym komputerze z wyłączoną historią i synchronizacją schowka skopiuj klucz bez wypisywania go w terminalu.
+
+```bash
+clip.exe < ~/.ssh/meterly-actions
+```
+
+Wklej zawartość do **Value** i zapisz sekret. Następnie zastąp zawartość schowka poleceniem `printf ' ' | clip.exe`.
 
 Nie wklejaj kluczy prywatnych do czatu ani repozytorium. Hasła aplikacji i bazy pozostają na serwerze. Jeśli przy prywatnym repozytorium [Twój plan GitHub nie obsługuje Environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), możesz użyć [sekretów repozytorium](https://github.com/tkuska/meterly/settings/secrets/actions) oraz [zmiennych repozytorium](https://github.com/tkuska/meterly/settings/variables/actions) i usunąć blok `environment` z zadania `deploy`. Ten wariant ma słabszą izolację sekretów między gałęziami.
 

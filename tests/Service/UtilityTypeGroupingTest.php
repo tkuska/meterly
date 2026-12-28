@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Service;
 
+use App\Entity\CalculatedMeter;
+use App\Entity\CalculatedMeterComponent;
 use App\Entity\Meter;
 use App\Entity\MeterReading;
 use App\Entity\MeterRegister;
@@ -15,6 +17,25 @@ use PHPUnit\Framework\TestCase;
 
 final class UtilityTypeGroupingTest extends TestCase
 {
+    public function testMixedSourcesAndCyclesDoNotBelongToASingleUtility(): void
+    {
+        $water = new Meter('tomek', 'Water', UtilityType::Water);
+        $gas = new Meter('tomek', 'Gas', UtilityType::Gas);
+        $water->addRegister($a = new MeterRegister($water, 'Main', MeterUnit::CubicMeter));
+        $gas->addRegister($b = new MeterRegister($gas, 'Main', MeterUnit::CubicMeter));
+
+        $mixed = new CalculatedMeter('tomek', 'Mixed', MeterUnit::CubicMeter);
+        $mixed->addComponent(new CalculatedMeterComponent($mixed, $a, null, '1', 0));
+        $mixed->addComponent(new CalculatedMeterComponent($mixed, $b, null, '1', 1));
+        $cycle = new CalculatedMeter('tomek', 'Cycle', MeterUnit::CubicMeter);
+        $cycle->addComponent(new CalculatedMeterComponent($cycle, $a, null, '1', 0));
+        $cycle->addComponent(new CalculatedMeterComponent($cycle, null, $cycle, '1', 1));
+
+        $grouping = new UtilityTypeGrouping();
+        self::assertSame([], $grouping->calculatedMetersFor([$water], [$mixed, $cycle]));
+        self::assertSame([], $grouping->calculatedMetersFor([$gas], [$mixed, $cycle]));
+    }
+
     public function testGroupsMetersAndSessionsByUtilityType(): void
     {
         $grouping = new UtilityTypeGrouping();

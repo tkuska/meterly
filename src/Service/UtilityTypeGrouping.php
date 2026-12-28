@@ -50,6 +50,64 @@ final readonly class UtilityTypeGrouping
     }
 
     /**
+     * Follow source registers rather than units: both gas and water can use m³.
+     *
+     * @param list<Meter> $meters Physical meters of one utility and owner.
+     * @param list<CalculatedMeter> $calculatedMeters
+     * @return list<CalculatedMeter>
+     */
+    public function calculatedMetersFor(array $meters, array $calculatedMeters): array
+    {
+        $registers = [];
+        foreach ($meters as $meter) {
+            foreach ($meter->getRegisters() as $register) {
+                $registers[spl_object_id($register)] = true;
+            }
+        }
+
+        $matches = [];
+        $result = [];
+        foreach ($calculatedMeters as $meter) {
+            if ($this->usesOnlyRegisters($meter, $registers, $matches)) {
+                $result[] = $meter;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<int, true> $registers
+     * @param array<int, bool> $matches
+     */
+    private function usesOnlyRegisters(CalculatedMeter $meter, array $registers, array &$matches): bool
+    {
+        $id = spl_object_id($meter);
+        if (isset($matches[$id])) {
+            return $matches[$id];
+        }
+
+        // A dependency pointing back to an unfinished calculation is a cycle.
+        $matches[$id] = false;
+        foreach ($meter->getComponents() as $component) {
+            $register = $component->getSourceRegister();
+            if ($register !== null) {
+                if (!isset($registers[spl_object_id($register)])) {
+                    return false;
+                }
+                continue;
+            }
+            $source = $component->getSourceCalculatedMeter();
+            if ($source === null || $source->getOwnerId() !== $meter->getOwnerId()
+                || !$this->usesOnlyRegisters($source, $registers, $matches)) {
+                return false;
+            }
+        }
+
+        return $matches[$id] = !$meter->getComponents()->isEmpty();
+    }
+
+    /**
      * @param list<ReadingSession> $sessions
      *
      * @return list<array{utilityType: UtilityType, label: string, sessions: list<ReadingSession>}>
