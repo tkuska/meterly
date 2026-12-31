@@ -19,7 +19,7 @@ final readonly class ReadingChecklist
     /**
      * @param list<Meter> $meters
      *
-     * @return array<string, list<array{register: MeterRegister, reading: ?MeterReading, medium: string}>>
+     * @return array<string, list<array{register: MeterRegister, reading: ?MeterReading, lastConfirmed: ?MeterReading, medium: string}>>
      */
     public function build(array $meters, ?ReadingSession $session): array
     {
@@ -42,6 +42,9 @@ final readonly class ReadingChecklist
                     $sections[$section][] = [
                         'register' => $register,
                         'reading' => $reading,
+                        'lastConfirmed' => $section === 'todo'
+                            ? $register->getReadings()->findFirst(static fn (int $key, MeterReading $entry): bool => $entry->getStatus() === MeterReadingStatus::Confirmed)
+                            : null,
                         'medium' => $group['label'],
                     ];
                 }

@@ -12,6 +12,7 @@
     </header>
     {% include 'reading/_sessions.html.twig' %}
 
+    {% set ready_to_close = open_session and open_session.hasAllReadingsConfirmed %}
     {% if total or open_session %}
         <section class="reading-banner mb-4">
             {% if open_session %}
@@ -23,9 +24,17 @@
                     <div class="reading-score">{{ sections.confirmed|length }} <span>/ {{ total }}</span></div>
                 </div>
                 <progress aria-label="Potwierdzone odczyty" max="{{ max(1, total) }}" value="{{ sections.confirmed|length }}"></progress>
-                <div class="d-flex justify-content-between small">
-                    <span>Potwierdzone</span><strong>Pozostało {{ total - sections.confirmed|length }}</strong>
-                </div>
+                {% if ready_to_close %}
+                    <p class="small mb-3">Wszystkie odczyty potwierdzone. Przed zakończeniem sesji możesz jeszcze poprawić wartości poniżej.</p>
+                    <form method="post" action="{{ path('app_reading_session_close') }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('close_reading_session_' ~ open_session.id) }}">
+                        <button class="btn btn-light text-teal fw-bold w-100" type="submit"><i class="bi bi-check2-all me-2" aria-hidden="true"></i>Zakończ sesję</button>
+                    </form>
+                {% else %}
+                    <div class="d-flex justify-content-between small">
+                        <span>Potwierdzone</span><strong>Pozostało {{ total - sections.confirmed|length }}</strong>
+                    </div>
+                {% endif %}
             {% else %}
                 <div class="d-flex align-items-center gap-3 mb-3">
                     <span class="reading-camera-mark"><i class="bi bi-camera" aria-hidden="true"></i></span>
@@ -56,7 +65,7 @@
                     {% for row in rows %}
                         {% include 'reading/_register.html.twig' with {
                             register: row.register, meter: row.register.meter, medium: row.medium,
-                            current: row.reading, status: status, open_session: open_session,
+                            current: row.reading, last_confirmed: row.lastConfirmed, status: status, open_session: open_session,
                             photo_form: photo_forms[row.register.id], reading_form: reading_forms[row.register.id]
                         } only %}
                     {% endfor %}
@@ -64,9 +73,9 @@
             </section>
         {% endif %}
     {% endfor %}
-    {% if open_session %}
+    {% if open_session and not ready_to_close %}
         <form class="text-center" method="post" action="{{ path('app_reading_session_close') }}" data-swal-confirm data-swal-confirm-title="Zakończyć sesję?" data-swal-confirm-text="Sesja bez wszystkich potwierdzonych odczytów zostanie oznaczona jako niekompletna. Pusta sesja zostanie usunięta." data-swal-confirm-button="Zakończ">
-            <input type="hidden" name="_token" value="{{ csrf_token('close_reading_session') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('close_reading_session_' ~ open_session.id) }}">
             <button class="btn btn-link text-secondary" type="submit"><i class="bi bi-lock me-2"></i>Zakończ wcześniej</button>
         </form>
     {% endif %}

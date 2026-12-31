@@ -312,8 +312,8 @@ body.app-body {
     scroll-margin-top: 5rem;
 }
 
-.reading-item[open] { border-color: var(--meterly-teal); }
-.reading-item[open] .reading-chevron { transform: rotate(180deg); }
+.reading-item:has(> details[open]) { border-color: var(--meterly-teal); }
+.reading-item > details[open] .reading-chevron { transform: rotate(180deg); }
 .reading-item summary, .reading-option summary { list-style: none; }
 .reading-shell summary::-webkit-details-marker { display: none; }
 
@@ -351,6 +351,8 @@ body.app-body {
 .reading-name small, .reading-chevron { color: #5d6c80; }
 .reading-done { color: var(--meterly-teal); font-weight: 600; max-width: 42%; overflow-wrap: anywhere; }
 .reading-actions { padding: 0 1rem; }
+.reading-confirmed-actions .btn { --bs-btn-font-size: .9rem; --bs-btn-padding-x: .5rem; }
+.reading-shell .invalid-feedback ul { list-style: none; padding: 0; margin: 0; }
 .reading-option { border-top: 1px solid #e6ebf0; }
 .reading-option summary, .capture-toggle {
     display: flex;

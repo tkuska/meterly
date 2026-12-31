@@ -1,21 +1,25 @@
 {% import '_utility.html.twig' as utility %}
 {% set invalid = not photo_form.vars.valid or not reading_form.vars.valid %}
-<details class="reading-item" id="register-{{ register.id }}" name="reading-register" {% if invalid %}open data-reading-error{% endif %}>
-    <summary class="reading-row">
-        {{ utility.symbol(meter.utilityType) }}
-        <span class="reading-name">
-            <strong>{{ meter.name }}</strong>
-            <small>{{ medium }}{% if medium != register.name %} · {{ register.name }}{% endif %} · {{ register.unit.value }}</small>
-            {% if meter.serialNumber %}<small>Nr {{ meter.serialNumber }}</small>{% endif %}
-        </span>
-        {% if status == 'confirmed' %}
-            <span class="reading-done"><i class="bi bi-check-circle-fill"></i> {{ current.confirmedValue|format_decimal(register.scale) }} {{ register.unit.value }}</span>
-        {% elseif status == 'review' %}
-            <a class="btn btn-warning fw-semibold" href="{{ path('app_reading_edit', {id: current.id}) }}">Sprawdź</a>
-        {% else %}
-            <i class="bi bi-chevron-down reading-chevron" aria-hidden="true"></i>
+{% set confirmed = open_session ? current : last_confirmed %}
+{% set heading %}
+    {{ utility.symbol(meter.utilityType) }}
+    <span class="reading-name">
+        <strong>{{ meter.name }}</strong>
+        <small>{{ medium }}{% if medium != register.name %} · {{ register.name }}{% endif %} · {{ register.unit.value }}</small>
+        {% if meter.serialNumber %}<small>Nr {{ meter.serialNumber }}</small>{% endif %}
+        {% if last_confirmed %}
+            <small class="reading-last">Ostatni odczyt <strong class="text-teal">{{ last_confirmed.confirmedValue|format_decimal(register.scale) }} {{ register.unit.value }}</strong></small>
         {% endif %}
-    </summary>
+    </span>
+    {% if status == 'confirmed' %}
+        <span class="reading-done"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> {{ current.confirmedValue|format_decimal(register.scale) }} {{ register.unit.value }}</span>
+    {% elseif status == 'review' %}
+        <a class="btn btn-warning fw-semibold" href="{{ path('app_reading_edit', {id: current.id}) }}">Sprawdź</a>
+    {% else %}
+        <i class="bi bi-chevron-down reading-chevron" aria-hidden="true"></i>
+    {% endif %}
+{% endset %}
+{% set actions %}
     <div class="reading-actions">
         {% if status == 'todo' or invalid %}
             {% include 'reading/_capture.html.twig' %}
@@ -24,11 +28,9 @@
                 {{ form_start(reading_form) }}
                     {{ form_errors(reading_form) }}
                     {{ form_label(reading_form.confirmedValue, null, {id: 'value-' ~ register.id}) }}
-                    <div class="input-group">
-                        {{ form_widget(reading_form.confirmedValue, {id: 'value-' ~ register.id, attr: {class: 'form-control' ~ (reading_form.confirmedValue.vars.valid ? '' : ' is-invalid')}}) }}
-                        <span class="input-group-text">{{ register.unit.value }}</span>
-                    </div>
-                    {{ form_errors(reading_form.confirmedValue) }}
+                    {% include 'reading/_value.html.twig' with {
+                        field: reading_form.confirmedValue, input_id: 'value-' ~ register.id, unit: register.unit.value, large: false
+                    } only %}
                     {{ form_row(reading_form.measuredAt, {id: 'measured-' ~ register.id, row_attr: {class: 'my-2'}}) }}
                     <button class="btn btn-primary w-100 mb-3" type="submit">Zapisz odczyt</button>
                 {{ form_widget(reading_form._token, {id: 'reading_form-token-' ~ register.id}) }}
@@ -40,4 +42,35 @@
             {% include 'reading/_history.html.twig' %}
         </details>
     </div>
-</details>
+{% endset %}
+<article class="reading-item" id="register-{{ register.id }}" {% if invalid %}data-reading-error{% endif %}>
+    {% if status == 'confirmed' %}
+        <div class="reading-row">{{ heading }}</div>
+    {% else %}
+        <details name="reading-register" {% if invalid %}open{% endif %}>
+            <summary class="reading-row">{{ heading }}</summary>
+            {{ actions }}
+        </details>
+    {% endif %}
+    {% if confirmed and confirmed.status.value == 'confirmed' %}
+        <div class="reading-actions">
+            <div class="reading-confirmed-actions d-flex flex-wrap gap-2 pb-3">
+                {% if confirmed.session and confirmed.session.isOpen %}
+                    <a class="btn btn-light text-teal fw-semibold flex-grow-1" href="{{ path('app_reading_edit', {id: confirmed.id}) }}" aria-label="Edytuj odczyt ({{ meter.name }}, {{ register.name }})">
+                        <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>Edytuj odczyt
+                    </a>
+                {% else %}
+                    <button class="btn btn-light flex-grow-1" type="button" disabled aria-label="Edytuj odczyt ({{ meter.name }}, {{ register.name }})" title="Edycja jest dostępna tylko w otwartej sesji.">
+                        <i class="bi bi-lock me-1" aria-hidden="true"></i>Edytuj odczyt
+                    </button>
+                {% endif %}
+                {% if confirmed.photo %}
+                    <a class="btn btn-outline-secondary flex-grow-1" href="{{ path('app_reading_photo', {id: confirmed.id}) }}" target="_blank" rel="noopener" aria-label="Pokaż zdjęcie ({{ meter.name }}, {{ register.name }}) w nowej karcie">
+                        <i class="bi bi-image me-1" aria-hidden="true"></i>Pokaż zdjęcie
+                    </a>
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+    {% if status == 'confirmed' %}{{ actions }}{% endif %}
+</article>

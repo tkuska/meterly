@@ -39,16 +39,11 @@
                 </p>
             {% endif %}
             {{ form_label(form.confirmedValue, pending ? (reading.recognizedValue is null ? 'Wpisz stan ze zdjęcia' : 'Sprawdź lub popraw stan') : 'Stan licznika', {label_attr: {class: 'form-label fw-bold'}}) }}
-            <div class="input-group input-group-lg">
-                {{ form_widget(form.confirmedValue, {attr: {class: 'form-control fw-semibold' ~ (form.confirmedValue.vars.valid ? '' : ' is-invalid'), autocomplete: 'off'}}) }}
-                <span class="input-group-text">{{ register.unit.value }}</span>
-            </div>
-            {{ form_errors(form.confirmedValue) }}
+            {% include 'reading/_value.html.twig' with {
+                field: form.confirmedValue, input_id: form.confirmedValue.vars.id, unit: register.unit.value, large: true
+            } only %}
+            {{ form_row(form.measuredAt, {row_attr: {class: 'mt-3'}}) }}
             <button class="btn btn-primary w-100 fw-bold mt-3" type="submit"><i class="bi bi-check2 me-2"></i>{{ pending ? 'Potwierdź odczyt' : 'Zapisz zmiany' }}</button>
-            <details class="reading-option mt-2" {% if not form.measuredAt.vars.valid %}open{% endif %}>
-                <summary><i class="bi bi-calendar3 me-2"></i>{{ reading.measuredAt|date('d.m.Y · H:i') }} <span class="text-teal ms-auto">Zmień</span></summary>
-                {{ form_row(form.measuredAt) }}
-            </details>
         {{ form_end(form) }}
     </section>
     {% if pending %}<p class="small text-center text-secondary mt-3">Po potwierdzeniu wrócisz do listy liczników.</p>{% endif %}

@@ -26,4 +26,15 @@ final class ReadingEditFormModel
 
         return $model;
     }
+
+    public function measurementTimeFor(MeterReading $reading): \DateTimeImmutable
+    {
+        $original = $reading->getMeasuredAt();
+        // The form displays minutes only. A value correction must preserve the camera timestamp.
+        if ($this->measuredAt === null || $this->measuredAt->format('Y-m-d H:i') === $original->format('Y-m-d H:i')) {
+            return $original;
+        }
+
+        return $this->measuredAt;
+    }
 }

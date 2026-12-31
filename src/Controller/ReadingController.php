@@ -16,6 +16,7 @@ use App\Service\DecimalArithmetic;
 use App\Service\DuplicateReadingInSessionException;
 use App\Service\MeterPhotoStorage;
 use App\Service\ReadingChecklist;
+use App\Service\ReadingConfirmation;
 use App\Service\ReadingPhotoWorkflow;
 use App\Service\ReadingSessionManager;
 use App\Service\Recognition\RecognitionCrop;
@@ -39,6 +40,7 @@ final class ReadingController extends AbstractController
         private readonly DecimalArithmetic $decimalArithmetic,
         private readonly UtilityTypeGrouping $utilityTypeGrouping,
         private readonly ReadingChecklist $checklist,
+        private readonly ReadingConfirmation $confirmation,
     ) {
     }
 
@@ -72,23 +74,11 @@ final class ReadingController extends AbstractController
             ]);
         }
 
-        $measuredAt = $model->measuredAt ?? new \DateTimeImmutable();
-        $confirmedValue = $this->decimalArithmetic->normalize($model->confirmedValue, $register->getScale());
-        $previousReading = $this->previousConfirmedReading($register, $measuredAt);
-
-        if ($previousReading instanceof MeterReading && $this->decimalArithmetic->compare($confirmedValue, $previousReading->getConfirmedValue() ?? '0.000000', $register->getScale()) < 0) {
-            $form->get('confirmedValue')->addError(new FormError('Stan licznika nie może być mniejszy niż poprzedni odczyt.'));
-
-            return $this->renderIndex($entityManager, $readingSessionManager, readingFormViews: [
-                $register->getId() => $form->createView(),
-            ]);
-        }
-
-        $reading = new MeterReading($register, null, null, $measuredAt);
-        $reading->confirm($confirmedValue, $this->ownerId());
+        $reading = new MeterReading($register, null, null, $model->measuredAt);
         try {
+            $this->confirmation->confirm($reading, $model->confirmedValue, $this->ownerId());
             $readingSessionManager->attachReadingToSession($reading, $this->ownerId());
-        } catch (DuplicateReadingInSessionException $exception) {
+        } catch (\DomainException $exception) {
             $form->get('confirmedValue')->addError(new FormError($exception->getMessage()));
 
             return $this->renderIndex($entityManager, $readingSessionManager, readingFormViews: [
@@ -96,12 +86,9 @@ final class ReadingController extends AbstractController
             ]);
         }
 
-        $entityManager->persist($reading);
         $entityManager->flush();
 
-        $this->addFlash('success', $reading->getSession()?->isClosed()
-            ? 'Wszystkie odczyty potwierdzone. Sesja zakończona.'
-            : 'Odczyt został dodany.');
+        $this->addFlash('success', 'Odczyt został dodany.');
 
         return $this->redirectToRoute('app_reading_index');
     }
@@ -248,7 +235,7 @@ final class ReadingController extends AbstractController
     }
 
     #[Route('/{id}/edit', name: 'app_reading_edit', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
-    public function edit(MeterReading $reading, Request $request, EntityManagerInterface $entityManager, ReadingSessionManager $readingSessionManager): Response
+    public function edit(MeterReading $reading, Request $request, EntityManagerInterface $entityManager): Response
     {
         $this->denyAccessUnlessGranted('ROLE_READING_MANAGER');
         $this->denyUnlessOwnedReading($reading);
@@ -268,28 +255,15 @@ final class ReadingController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $confirmedValue = $this->decimalArithmetic->normalize($model->confirmedValue, $reading->getRegister()->getScale());
-            $measuredAt = $model->measuredAt ?? new \DateTimeImmutable();
-            $previousReading = $this->previousConfirmedReading($reading->getRegister(), $measuredAt, $reading->getId());
-
-            if ($previousReading instanceof MeterReading && $this->decimalArithmetic->compare($confirmedValue, $previousReading->getConfirmedValue() ?? '0.000000', $reading->getRegister()->getScale()) < 0) {
-                $form->get('confirmedValue')->addError(new FormError('Stan licznika nie może być mniejszy niż poprzedni odczyt.'));
-            } else {
-                $isConfirmation = null === $reading->getConfirmedValue();
-                $reading->updateConfirmedReading(
-                    $this->decimalArithmetic->normalize($confirmedValue, 6),
-                    $measuredAt,
-                    $this->ownerId(),
-                );
-                $completed = $readingSessionManager->closeOpenSessionIfComplete($this->ownerId());
+            $isConfirmation = null === $reading->getConfirmedValue();
+            try {
+                $this->confirmation->confirm($reading, $model->confirmedValue, $this->ownerId(), $model->measurementTimeFor($reading));
                 $entityManager->flush();
-                if (null !== $completed) {
-                    $this->addFlash('success', 'Wszystkie odczyty potwierdzone. Sesja zakończona.');
-                } else {
-                    $this->addFlash('success', $isConfirmation ? 'Odczyt potwierdzony.' : 'Odczyt został poprawiony.');
-                }
+                $this->addFlash('success', $isConfirmation ? 'Odczyt potwierdzony.' : 'Odczyt został poprawiony.');
 
                 return $this->redirectToRoute('app_reading_index');
+            } catch (\DomainException $exception) {
+                $form->get('confirmedValue')->addError(new FormError($exception->getMessage()));
             }
         }
 
@@ -346,23 +320,24 @@ final class ReadingController extends AbstractController
     public function closeSession(Request $request, EntityManagerInterface $entityManager, ReadingSessionManager $readingSessionManager): RedirectResponse
     {
         $this->denyAccessUnlessGranted('ROLE_READING_MANAGER');
-        $this->denyUnlessValidCsrf('close_reading_session', (string) $request->request->get('_token'));
 
         $session = $readingSessionManager->getOpenSession($this->ownerId());
-        $hadReadings = $session instanceof ReadingSession ? $session->getReadings()->count() : 0;
+        if ($session === null) {
+            $this->addFlash('info', 'Nie ma aktywnej sesji do zamknięcia.');
 
-        $closedSession = $readingSessionManager->closeOpenSession($this->ownerId());
+            return $this->redirectToRoute('app_reading_index');
+        }
+
+        $this->denyUnlessValidCsrf('close_reading_session_'.$session->getId(), (string) $request->request->get('_token'));
+        $closedSession = $readingSessionManager->closeOpenSession($session);
         $entityManager->flush();
 
-        if ($closedSession instanceof ReadingSession) {
-            $message = $closedSession->isIncomplete()
-                ? 'Sesja została zamknięta jako niekompletna.'
-                : 'Sesja została zamknięta.';
-            $this->addFlash($closedSession->isIncomplete() ? 'warning' : 'success', $message);
-        } elseif ($session instanceof ReadingSession && $hadReadings === 0) {
+        if ($closedSession === null) {
             $this->addFlash('info', 'Pusta sesja została usunięta.');
+        } elseif ($closedSession->isIncomplete()) {
+            $this->addFlash('warning', 'Sesja została zamknięta jako niekompletna.');
         } else {
-            $this->addFlash('info', 'Nie ma aktywnej sesji do zamknięcia.');
+            $this->addFlash('success', 'Sesja została zamknięta.');
         }
 
         return $this->redirectToRoute('app_reading_index');
@@ -403,44 +378,6 @@ final class ReadingController extends AbstractController
         if ($reading->getRegister()->getMeter()->getOwnerId() !== $this->ownerId()) {
             throw $this->createNotFoundException();
         }
-    }
-
-    private function previousConfirmedReading(MeterRegister $register, \DateTimeImmutable $measuredAt, ?int $ignoreReadingId = null): ?MeterReading
-    {
-        $readings = array_filter(
-            $register->getReadings()->toArray(),
-            static function (MeterReading $reading) use ($measuredAt, $ignoreReadingId): bool {
-                if ($reading->getStatus() !== \App\Enum\MeterReadingStatus::Confirmed) {
-                    return false;
-                }
-
-                if ($ignoreReadingId !== null && $reading->getId() === $ignoreReadingId) {
-                    return false;
-                }
-
-                if ($reading->getMeasuredAt() < $measuredAt) {
-                    return true;
-                }
-
-                return $reading->getMeasuredAt() == $measuredAt && $ignoreReadingId !== null && ($reading->getId() ?? 0) < $ignoreReadingId;
-            },
-        );
-
-        if ($readings === []) {
-            return null;
-        }
-
-        usort($readings, static function (MeterReading $left, MeterReading $right): int {
-            $dateCompare = $right->getMeasuredAt() <=> $left->getMeasuredAt();
-
-            if ($dateCompare !== 0) {
-                return $dateCompare;
-            }
-
-            return ($right->getId() ?? 0) <=> ($left->getId() ?? 0);
-        });
-
-        return $readings[0] ?? null;
     }
 
     private function requiredString(Request $request, string $name): string

@@ -1,0 +1,17 @@
+{% set invalid = not field.vars.valid %}
+{% set attributes = {
+    class: 'form-control' ~ (large ? ' fw-semibold' : '') ~ (invalid ? ' is-invalid' : ''),
+    autocomplete: 'off'
+} %}
+{% if invalid %}
+    {% set attributes = attributes|merge({'aria-invalid': 'true', 'aria-describedby': input_id ~ '-error'}) %}
+{% endif %}
+<div class="input-group{{ large ? ' input-group-lg' : '' }}">
+    {{ form_widget(field, {id: input_id, attr: attributes}) }}
+    <span class="input-group-text">{{ unit }}</span>
+</div>
+{% if invalid %}
+    <div id="{{ input_id }}-error" class="invalid-feedback d-block" role="alert">
+        {{ form_errors(field) }}
+    </div>
+{% endif %}

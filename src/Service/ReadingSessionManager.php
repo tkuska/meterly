@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Service;
 
-use App\Entity\Meter;
 use App\Entity\MeterReading;
 use App\Entity\MeterRegister;
 use App\Entity\ReadingSession;
@@ -71,43 +70,28 @@ final class ReadingSessionManager
         $session = $this->sessionForNewReading($reading->getRegister(), $ownerId);
         $reading->assignSession($session);
         $this->entityManager->persist($reading);
-        $this->closeIfComplete($session);
 
         return $session;
     }
 
-    public function closeOpenSession(string $ownerId): ?ReadingSession
+    public function closeOpenSession(ReadingSession $session): ?ReadingSession
     {
-        $session = $this->getOpenSession($ownerId);
-
-        if (!$session instanceof ReadingSession) {
-            return null;
+        if (!$session->isOpen()) {
+            throw new \DomainException('Sesja jest już zamknięta.');
         }
 
-        if ($this->sessionReadingCount($session) === 0) {
+        if ($session->getReadings()->isEmpty()) {
             $this->entityManager->remove($session);
 
             return null;
         }
 
-        $this->closeAsIncompleteOrComplete($session);
-
-        return $session;
-    }
-
-    public function closeOpenSessionIfComplete(string $ownerId): ?ReadingSession
-    {
-        $session = $this->getOpenSession($ownerId);
-
-        if (!$session instanceof ReadingSession) {
-            return null;
+        if ($session->hasAllReadingsConfirmed()) {
+            [$start, $end] = $this->sessionRange($session);
+            $session->closeComplete($start, $end);
+        } else {
+            $this->applyIncompleteState($session);
         }
-
-        if ($session->getConfirmedReadingCount() < $session->getExpectedReadingCount()) {
-            return null;
-        }
-
-        $this->closeAsIncompleteOrComplete($session);
 
         return $session;
     }
@@ -142,39 +126,9 @@ final class ReadingSessionManager
             return;
         }
 
-        if ($session->getStatus() === ReadingSessionStatus::Open) {
-            $this->closeIfComplete($session);
-
-            return;
-        }
-
-        if ($session->getConfirmedReadingCount() < $session->getExpectedReadingCount()) {
+        if (!$session->isOpen() && !$session->hasAllReadingsConfirmed()) {
             $this->applyIncompleteState($session);
         }
-    }
-
-    private function closeIfComplete(ReadingSession $session): void
-    {
-        if ($session->getConfirmedReadingCount() >= $session->getExpectedReadingCount()) {
-            $this->applyClosedState($session);
-        }
-    }
-
-    private function closeAsIncompleteOrComplete(ReadingSession $session): void
-    {
-        if ($session->getConfirmedReadingCount() >= $session->getExpectedReadingCount()) {
-            $this->applyClosedState($session);
-
-            return;
-        }
-
-        $this->applyIncompleteState($session);
-    }
-
-    private function applyClosedState(ReadingSession $session): void
-    {
-        [$start, $end] = $this->sessionRange($session);
-        $session->closeComplete($start, $end);
     }
 
     private function applyIncompleteState(ReadingSession $session): void

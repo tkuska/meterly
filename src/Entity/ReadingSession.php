@@ -125,6 +125,11 @@ final class ReadingSession
         )->count();
     }
 
+    public function hasAllReadingsConfirmed(): bool
+    {
+        return !$this->readings->isEmpty() && $this->getConfirmedReadingCount() >= $this->expectedReadingCount;
+    }
+
     public function isOpen(): bool
     {
         return $this->status === ReadingSessionStatus::Open;

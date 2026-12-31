@@ -18,7 +18,14 @@
             {% for reading in register.readings|slice(0, 6) %}
                 <tr>
                     <td>{{ reading.measuredAt|date('Y-m-d H:i') }}</td>
-                    <td class="fw-semibold">{{ reading.confirmedValue|format_decimal(register.scale) }} {{ register.unit.value }}</td>
+                    <td>
+                        <span class="fw-semibold text-nowrap">{{ reading.confirmedValue|format_decimal(register.scale) }} {{ register.unit.value }}</span>
+                        {% if reading.photo %}
+                            <a class="btn btn-outline-secondary btn-sm text-nowrap" href="{{ path('app_reading_photo', {id: reading.id}) }}" target="_blank" rel="noopener">
+                                <i class="bi bi-image me-1" aria-hidden="true"></i>Pokaż zdjęcie
+                            </a>
+                        {% endif %}
+                    </td>
                     <td>
                         {% if reading.status.value == 'confirmed' %}
                             <span class="badge text-bg-success">Potwierdzony</span>
