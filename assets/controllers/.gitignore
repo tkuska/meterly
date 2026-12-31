@@ -3,3 +3,5 @@
 !capture_controller.js
 !install_controller.js
 !consumption_controller.js
+!photo_editor_controller.js
+!reading_suggestion_controller.js

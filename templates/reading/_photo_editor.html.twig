@@ -1,0 +1,37 @@
+{% for field in [photo_form.cropLeft, photo_form.cropTop, photo_form.cropWidth, photo_form.cropHeight] %}
+    {{ form_widget(field, {id: editor_id ~ '-' ~ field.vars.name}) }}
+{% endfor %}
+<div class="photo-editor" data-photo-editor-target="editor" {% if upload %}hidden{% endif %}>
+    <fieldset data-photo-editor-target="tools">
+        <div class="photo-editor-preview">
+            <div class="photo-stage" data-photo-editor-target="stage" tabindex="0" role="group" aria-label="Kadr zdjęcia"
+                 aria-describedby="{{ editor_id }}-hint {{ editor_id }}-keys"
+                 data-action="pointerdown->photo-editor#start pointermove->photo-editor#move pointerup->photo-editor#end pointercancel->photo-editor#abort keydown->photo-editor#key">
+                {% if upload %}
+                    <canvas data-photo-editor-target="canvas">Zdjęcie licznika</canvas>
+                {% else %}
+                    <img src="{{ source }}" alt="Zdjęcie licznika" draggable="false" data-photo-editor-target="image"
+                         data-action="load->photo-editor#loaded error->photo-editor#failed">
+                {% endif %}
+                <div class="photo-selection" data-photo-editor-target="overlay" aria-hidden="true" hidden>
+                    {% for corner in ['nw', 'ne', 'sw', 'se'] %}
+                        <span data-corner="{{ corner }}"></span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        <span class="visually-hidden" id="{{ editor_id }}-keys">Strzałki przesuwają kadr. Przytrzymaj Shift i użyj strzałek, żeby zmienić jego rozmiar.</span>
+        <p class="small text-secondary my-2" id="{{ editor_id }}-hint">Przeciągnij po zdjęciu, żeby zaznaczyć kadr. Złap za róg, żeby go dopasować.</p>
+        <div class="photo-editor-actions" data-photo-editor-target="actions" hidden>
+            <button type="button" class="btn btn-light" data-action="photo-editor#full">Cały kadr</button>
+            <button type="button" class="btn btn-link text-secondary" data-action="photo-editor#cancel">Anuluj</button>
+            <button type="submit" class="btn btn-primary" data-photo-editor-target="save">{{ upload ? 'Rozpoznaj odczyt' : 'Zapisz kadr' }}</button>
+        </div>
+        {% if upload %}
+            <p class="small text-secondary mt-2">Zachowamy pełne zdjęcie. Do rozpoznania użyjemy wybranego kadru.</p>
+        {% else %}
+            <p class="small text-secondary mt-2 mb-0" data-photo-editor-target="notice" hidden>Po zapisaniu kadru ponownie rozpoznamy cyfry. Uzupełnimy tylko puste pole.</p>
+        {% endif %}
+    </fieldset>
+    <p class="capture-status" role="status" data-photo-editor-target="status"></p>
+</div>

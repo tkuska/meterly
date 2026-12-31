@@ -3,11 +3,15 @@ import { Application } from '@hotwired/stimulus';
 import CaptureController from './controllers/capture_controller.js';
 import ConsumptionController from './controllers/consumption_controller.js';
 import InstallController from './controllers/install_controller.js';
+import PhotoEditorController from './controllers/photo_editor_controller.js';
+import ReadingSuggestionController from './controllers/reading_suggestion_controller.js';
 
 const application = Application.start();
 application.register('capture', CaptureController);
 application.register('consumption', ConsumptionController);
 application.register('install', InstallController);
+application.register('photo-editor', PhotoEditorController);
+application.register('reading-suggestion', ReadingSuggestionController);
 
 if (window.isSecureContext && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(error => {

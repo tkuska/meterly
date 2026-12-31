@@ -101,12 +101,40 @@ final class MeterReading
         return $this->photo;
     }
 
+    public function canEditPhoto(): bool
+    {
+        $owner = $this->register->getMeter()->getOwnerId();
+
+        return $this->session?->isOpen()
+            && $this->session->getOwnerId() === $owner
+            && in_array($this->status, [MeterReadingStatus::NeedsReview, MeterReadingStatus::Confirmed], true)
+            && $this->photo !== null
+            && $this->photo->getOwnerId() === $owner
+            && $this->photo->getRegister() === $this->register
+            && $this->photo->getSession() === $this->session;
+    }
+
     public function canReplacePhoto(): bool
     {
-        return $this->status === MeterReadingStatus::NeedsReview
-            && $this->confirmedValue === null
-            && $this->photo !== null
-            && $this->session?->isOpen();
+        return $this->canEditPhoto()
+            && $this->status === MeterReadingStatus::NeedsReview
+            && $this->confirmedValue === null;
+    }
+
+    public function applyCrop(MeterPhoto $photo, ?RecognitionCandidate $candidate): void
+    {
+        if (!$this->canEditPhoto()
+            || $photo->getOriginalPhoto() !== ($this->photo->getOriginalPhoto() ?? $this->photo)
+            || ($candidate !== null && $candidate->getAttempt()->getPhoto() !== $photo)
+        ) {
+            throw new \DomainException('Nie można zmienić zdjęcia tego odczytu.');
+        }
+
+        $this->photo = $photo;
+        // A new crop is only a suggestion when the reading already has a value.
+        if ($this->canReplacePhoto() && $this->recognizedValue === null && $candidate !== null) {
+            $this->setRecognitionCandidate($candidate);
+        }
     }
 
     public function replacePhoto(MeterPhoto $photo, ?RecognitionCandidate $candidate): void

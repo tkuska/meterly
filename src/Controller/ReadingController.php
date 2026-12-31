@@ -12,6 +12,7 @@ use App\Form\Model\ReadingEditFormModel;
 use App\Form\Model\ReadingPhotoFormModel;
 use App\Form\ReadingEditFormType;
 use App\Form\ReadingPhotoFormType;
+use App\Repository\MeterReadingRepository;
 use App\Service\DecimalArithmetic;
 use App\Service\DuplicateReadingInSessionException;
 use App\Service\MeterPhotoStorage;
@@ -19,7 +20,6 @@ use App\Service\ReadingChecklist;
 use App\Service\ReadingConfirmation;
 use App\Service\ReadingPhotoWorkflow;
 use App\Service\ReadingSessionManager;
-use App\Service\Recognition\RecognitionCrop;
 use App\Service\UtilityTypeGrouping;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -122,10 +122,10 @@ final class ReadingController extends AbstractController
         }
 
         $measuredAt = new \DateTimeImmutable();
-        $recognitionCrop = $this->recognitionCropFromPhotoModel($model);
-
         try {
-            $result = $readingPhotoWorkflow->createReadingFromPhoto($register, $model->photo, $measuredAt, $this->ownerId(), $recognitionCrop);
+            $result = $readingPhotoWorkflow->createReadingFromPhoto(
+                $register, $model->photo, $measuredAt, $this->ownerId(), $model->crop(),
+            );
         } catch (\InvalidArgumentException|DuplicateReadingInSessionException $exception) {
             $form->get('photo')->addError(new FormError($exception->getMessage()));
 
@@ -189,53 +189,66 @@ final class ReadingController extends AbstractController
     }
 
     #[Route('/{id}/photo', name: 'app_reading_photo', requirements: ['id' => '\d+'], methods: ['GET'])]
-    public function photo(MeterReading $reading, MeterPhotoStorage $storage): Response
+    public function photo(MeterReading $reading, Request $request, MeterPhotoStorage $storage): Response
     {
         $this->denyAccessUnlessGranted('ROLE_READING_MANAGER');
         $this->denyUnlessOwnedReading($reading);
         $photo = $reading->getPhoto();
+        if ($request->query->getBoolean('original')) {
+            if (!$reading->canEditPhoto()) {
+                throw $this->createNotFoundException();
+            }
+            $photo = $photo->getOriginalPhoto() ?? $photo;
+        }
         if (null === $photo || $photo->getOwnerId() !== $this->ownerId() || !is_file($storage->absolutePath($photo))) {
             throw $this->createNotFoundException();
         }
 
-        $response = $this->file($storage->absolutePath($photo), 'licznik.jpg', 'inline');
+        $filename = $photo->getMimeType() === 'image/png' ? 'licznik.png' : 'licznik.jpg';
+        $response = $this->file($storage->absolutePath($photo), $filename, 'inline');
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;
     }
 
-    #[Route('/{id}/replace-photo', name: 'app_reading_replace_photo', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function replacePhoto(MeterReading $reading, Request $request, ReadingPhotoWorkflow $workflow): Response
+    #[Route('/{id}/replace-photo', name: 'app_reading_replace_photo', requirements: ['id' => '\d+'], defaults: ['editExisting' => false], methods: ['POST'])]
+    #[Route('/{id}/edit-photo', name: 'app_reading_edit_photo', requirements: ['id' => '\d+'], defaults: ['editExisting' => true], methods: ['POST'])]
+    public function changePhoto(MeterReading $reading, bool $editExisting, Request $request, ReadingPhotoWorkflow $workflow): Response
     {
         $this->denyAccessUnlessGranted('ROLE_READING_MANAGER');
         $this->denyUnlessOwnedReading($reading);
-        if (!$reading->canReplacePhoto()) {
+        if (!($editExisting ? $reading->canEditPhoto() : $reading->canReplacePhoto())) {
             throw $this->createNotFoundException();
         }
 
-        $form = $this->replacementForm($reading);
+        $form = $this->photoChangeForm($reading, $editExisting);
         $form->handleRequest($request);
         $model = $form->getData();
-        if ($form->isSubmitted() && $form->isValid() && $model->photo instanceof UploadedFile) {
+        if ($form->isSubmitted() && $form->isValid()) {
             try {
-                $warnings = $workflow->replacePhoto(
-                    $reading, $model->photo, $this->ownerId(), $this->recognitionCropFromPhotoModel($model),
-                );
+                $warnings = $editExisting
+                    ? $workflow->editPhoto($reading, $this->ownerId(), $model->crop())
+                    : $workflow->replacePhoto($reading, $model->photo, $this->ownerId(), $model->crop());
                 foreach ($warnings as $warning) {
                     $this->addFlash('warning', $warning);
+                }
+                if ($editExisting) {
+                    $this->addFlash('success', 'Zdjęcie zostało zapisane.');
                 }
             } catch (\InvalidArgumentException|\DomainException $exception) {
                 $this->addFlash('warning', $exception->getMessage());
             }
         } else {
-            $this->addFlash('warning', 'Nie zmieniono zdjęcia. Sprawdź plik i spróbuj ponownie.');
+            $this->addFlash('warning', $editExisting
+                ? 'Nie zapisano zmian. Sprawdź aktualne zdjęcie i zaznacz kadr ponownie.'
+                : 'Nie zmieniono zdjęcia. Sprawdź plik i spróbuj ponownie.');
         }
 
         return $this->redirectToRoute('app_reading_edit', ['id' => $reading->getId()], Response::HTTP_SEE_OTHER);
     }
 
     #[Route('/{id}/edit', name: 'app_reading_edit', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
-    public function edit(MeterReading $reading, Request $request, EntityManagerInterface $entityManager): Response
+    public function edit(MeterReading $reading, Request $request, EntityManagerInterface $entityManager, MeterReadingRepository $readings): Response
     {
         $this->denyAccessUnlessGranted('ROLE_READING_MANAGER');
         $this->denyUnlessOwnedReading($reading);
@@ -269,7 +282,9 @@ final class ReadingController extends AbstractController
 
         return $this->render('reading/edit.html.twig', [
             'reading' => $reading,
-            'replacement_form' => $reading->canReplacePhoto() ? $this->replacementForm($reading)->createView() : null,
+            'suggestion' => $readings->photoSuggestion($reading),
+            'photo_edit_form' => $reading->canEditPhoto() ? $this->photoChangeForm($reading, true)->createView() : null,
+            'replacement_form' => $reading->canReplacePhoto() ? $this->photoChangeForm($reading, false)->createView() : null,
             'form' => $form->createView(),
         ]);
     }
@@ -426,11 +441,16 @@ final class ReadingController extends AbstractController
         return $date;
     }
 
-    private function replacementForm(MeterReading $reading): FormInterface
+    private function photoChangeForm(MeterReading $reading, bool $editExisting): FormInterface
     {
-        return $this->createForm(ReadingPhotoFormType::class, new ReadingPhotoFormModel(), [
-            'action' => $this->generateUrl('app_reading_replace_photo', ['id' => $reading->getId()]),
-            'csrf_token_id' => 'replace_photo_'.$reading->getId().'_'.$reading->getPhoto()?->getId(),
+        $action = $editExisting ? 'edit_photo' : 'replace_photo';
+        $photo = $reading->getPhoto();
+        $model = $editExisting ? ReadingPhotoFormModel::forEdit($photo) : new ReadingPhotoFormModel();
+
+        return $this->createForm(ReadingPhotoFormType::class, $model, [
+            'edit_existing' => $editExisting,
+            'action' => $this->generateUrl('app_reading_'.$action, ['id' => $reading->getId()]),
+            'csrf_token_id' => $action.'_'.$reading->getId().'_'.$photo->getId().'_'.$reading->getStatus()->value,
         ]);
     }
 
@@ -448,16 +468,6 @@ final class ReadingController extends AbstractController
             'action' => $this->generateUrl('app_reading_new', ['registerId' => $register->getId()]),
             'csrf_token_id' => 'reading_form_'.$register->getId(),
         ]);
-    }
-
-    private function recognitionCropFromPhotoModel(ReadingPhotoFormModel $model): RecognitionCrop
-    {
-        $left = (int) $model->cropLeft;
-        $top = (int) $model->cropTop;
-        $width = (int) $model->cropWidth;
-        $height = (int) $model->cropHeight;
-
-        return new RecognitionCrop($left, $top, $width, $height);
     }
 
     private function denyUnlessValidCsrf(string $id, string $token): void

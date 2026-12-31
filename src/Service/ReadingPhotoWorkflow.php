@@ -29,8 +29,13 @@ final readonly class ReadingPhotoWorkflow
     /**
      * @return array{reading: MeterReading, warnings: list<string>}
      */
-    public function createReadingFromPhoto(MeterRegister $register, UploadedFile $photo, \DateTimeImmutable $measuredAt, string $ownerId, ?RecognitionCrop $recognitionCrop = null): array
-    {
+    public function createReadingFromPhoto(
+        MeterRegister $register,
+        UploadedFile $photo,
+        \DateTimeImmutable $measuredAt,
+        string $ownerId,
+        ?RecognitionCrop $recognitionCrop = null,
+    ): array {
         $this->entityManager->beginTransaction();
 
         try {
@@ -61,6 +66,9 @@ final readonly class ReadingPhotoWorkflow
             ];
         } catch (\Throwable $throwable) {
             $this->entityManager->rollback();
+            if (isset($storedPhoto)) {
+                $this->photoStorage->discardUpload($storedPhoto, includeNewOriginal: true);
+            }
             throw $throwable;
         }
     }
@@ -68,30 +76,51 @@ final readonly class ReadingPhotoWorkflow
     /** @return list<string> */
     public function replacePhoto(MeterReading $reading, UploadedFile $file, string $ownerId, RecognitionCrop $crop): array
     {
-        $session = $reading->getSession();
-        $previous = $reading->getPhoto();
-        if (!$reading->canReplacePhoto() || $previous?->getOwnerId() !== $ownerId
-            || $session?->getOwnerId() !== $ownerId || $reading->getRegister()->getMeter()->getOwnerId() !== $ownerId
-        ) {
+        if (!$reading->canReplacePhoto() || $reading->getRegister()->getMeter()->getOwnerId() !== $ownerId) {
             throw new \DomainException('Nie można zmienić zdjęcia tego odczytu.');
         }
 
-        $photo = $this->photoStorage->store($file, $ownerId, $reading->getRegister(), $session, $crop);
+        $photo = $this->photoStorage->store($file, $ownerId, $reading->getRegister(), $reading->getSession(), $crop);
+
+        return $this->savePhoto($reading, $photo, newUpload: true);
+    }
+
+    /** @return list<string> */
+    public function editPhoto(MeterReading $reading, string $ownerId, RecognitionCrop $crop): array
+    {
+        if (!$reading->canEditPhoto() || $reading->getRegister()->getMeter()->getOwnerId() !== $ownerId) {
+            throw new \DomainException('Nie można zmienić zdjęcia tego odczytu.');
+        }
+
+        return $this->savePhoto($reading, $this->photoStorage->edit($reading->getPhoto(), $crop));
+    }
+
+    /** @return list<string> */
+    private function savePhoto(MeterReading $reading, MeterPhoto $photo, bool $newUpload = false): array
+    {
+        $session = $reading->getSession();
+        $previous = $reading->getPhoto();
+        $status = $reading->getStatus();
         try {
             [$candidate, $warnings] = $this->recognize($photo);
+
             // Do not hold database locks while the recognition service processes the image.
-            $this->entityManager->wrapInTransaction(function () use ($reading, $previous, $session, $photo, $candidate): void {
+            $this->entityManager->wrapInTransaction(function () use ($reading, $previous, $status, $session, $photo, $candidate, $newUpload): void {
                 $this->entityManager->refresh($session, LockMode::PESSIMISTIC_READ);
                 $this->entityManager->refresh($reading, LockMode::PESSIMISTIC_WRITE);
-                if ($reading->getPhoto() !== $previous) {
-                    throw new \DomainException('Zdjęcie zostało już zmienione. Sprawdź aktualny odczyt.');
+                if ($reading->getPhoto() !== $previous || $reading->getStatus() !== $status || $reading->getSession() !== $session) {
+                    throw new \DomainException('Odczyt został już zmieniony. Sprawdź aktualne dane.');
                 }
-                $reading->replacePhoto($photo, $candidate);
+                if ($newUpload) {
+                    $reading->replacePhoto($photo, $candidate);
+                } else {
+                    $reading->applyCrop($photo, $candidate);
+                }
             });
 
             return $warnings;
         } catch (\Throwable $exception) {
-            $this->photoStorage->discardUpload($photo);
+            $this->photoStorage->discardUpload($photo, includeNewOriginal: $newUpload);
             throw $exception;
         }
     }

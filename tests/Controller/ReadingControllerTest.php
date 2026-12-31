@@ -746,7 +746,11 @@ final class ReadingControllerTest extends WebTestCase
         self::assertIsArray($storedImageInfo);
         self::assertSame(42, $storedImageInfo[0]);
         self::assertSame(7, $storedImageInfo[1]);
-        @unlink($storedPath);
+        $original = $photo->getOriginalPhoto();
+        self::assertNotNull($original);
+        $storage = self::getContainer()->get(MeterPhotoStorage::class);
+        self::assertFileEquals($photoPath, $storage->absolutePath($original));
+        $storage->discardUpload($photo, includeNewOriginal: true);
     }
 
     public function testReadingPhotoRequiresSelectedRecognitionArea(): void
@@ -893,6 +897,10 @@ final class ReadingControllerTest extends WebTestCase
             self::assertFileDoesNotExist(self::getContainer()->getParameter('kernel.project_dir').'/public/'.$photo->getStoragePath());
             $client->request('GET', '/readings/'.$reading->getId().'/photo');
             self::assertResponseStatusCodeSame(404);
+            $client->request('GET', '/readings/'.$reading->getId().'/photo?original=1');
+            self::assertResponseStatusCodeSame(404);
+            $client->request('POST', '/readings/'.$reading->getId().'/edit-photo');
+            self::assertResponseStatusCodeSame(404);
             $client->request('GET', '/readings/'.$reading->getId().'/edit');
             self::assertResponseStatusCodeSame(404);
             $client->request('POST', '/readings/'.$reading->getId().'/edit', ['confirmedValue' => '999']);
@@ -1011,9 +1019,114 @@ final class ReadingControllerTest extends WebTestCase
         self::assertTrue($confirmed->getSession()->isOpen());
         self::assertFalse($confirmed->canReplacePhoto());
         $photos = $manager->getRepository(MeterPhoto::class)->findBy(['session' => $confirmed->getSession()]);
-        self::assertCount(3, $photos);
+        self::assertCount(5, $photos);
+        self::assertCount(3, array_filter($photos, static fn (MeterPhoto $photo) => $photo->getOriginalPhoto() === null));
         foreach ($photos as $photo) {
             unlink($storage->absolutePath($photo));
+        }
+    }
+
+    public function testInlineCropUsesOriginalAndPreservesConfirmationAndRecognitionHistory(): void
+    {
+        $client = self::createClient();
+        $client->disableReboot();
+        $this->resetDomainData();
+        $this->login($client);
+        $container = self::getContainer();
+        $manager = $container->get(EntityManagerInterface::class);
+        $storage = $container->get(MeterPhotoStorage::class);
+        $recognizer = $this->createMock(MeterReadingRecognizerInterface::class);
+        $recognizer->expects(self::exactly(4))->method('recognize')->willReturnCallback(
+            static function (string $path): RecognitionResult {
+                $width = getimagesize($path)[0];
+                if ($width === 8) {
+                    return new RecognitionResult('test', 'mock', '1', []);
+                }
+
+                return new RecognitionResult('test', 'mock', '1', [
+                    new RecognitionCandidateData((string) $width, $width.'.000000', '0.8500'),
+                ], [], ['width' => $width]);
+            },
+        );
+        $container->set(ReadingPhotoWorkflow::class, new ReadingPhotoWorkflow(
+            $manager, $storage, $recognizer, $container->get(ReadingSessionManager::class),
+        ));
+        $meter = new Meter('tomek', 'Kuchnia', UtilityType::Water);
+        $register = new MeterRegister($meter, 'Woda', MeterUnit::CubicMeter);
+        $meter->addRegister($register);
+        $manager->persist($meter);
+        $manager->flush();
+
+        $client->request('GET', '/readings');
+        self::assertSelectorNotExists('form.capture input[type="checkbox"]');
+        $upload = '/readings/registers/'.$register->getId().'/photo';
+        $path = $this->createTestImage();
+        $client->request('POST', $upload, [
+            '_token' => $this->extractToken((string) $client->getResponse()->getContent(), $upload),
+            'cropLeft' => '0', 'cropTop' => '0', 'cropWidth' => '5000', 'cropHeight' => '10000',
+        ], ['photo' => new UploadedFile($path, 'camera.jpg', 'image/jpeg', null, true)]);
+        $id = $this->extractRedirectReadingId($client->getResponse()->headers->get('Location'));
+        $base = '/readings/'.$id;
+        $client->followRedirect();
+        self::assertSelectorExists('form[action$="/edit-photo"] .photo-stage img[src="'.$base.'/photo?original=1"]');
+        self::assertSelectorNotExists('.photo-editor dialog, dialog.photo-editor, input[name="rotation"]');
+        self::assertSelectorExists('input[name="confirmedValue"][value="40.000"]');
+        $form = $client->getCrawler()->selectButton('Zapisz kadr')->form();
+        $client->submit($form, ['cropWidth' => '7500']);
+        self::assertResponseRedirects($base.'/edit');
+        $client->followRedirect();
+        self::assertSelectorExists('input[name="confirmedValue"][value="40.000"]');
+        self::assertSelectorTextContains('button[type="button"][data-ocr-value="60.000"]', 'Aktualizuj');
+        self::assertSelectorTextContains('.reading-suggestion', '60.000 m3');
+        $client->submitForm('Potwierdź odczyt', ['confirmedValue' => '61']);
+        self::assertResponseRedirects('/readings');
+        $manager->clear();
+        $confirmed = $manager->find(MeterReading::class, $id);
+        $source = $confirmed->getPhoto()->getOriginalPhoto();
+        self::assertFileEquals($path, $storage->absolutePath($source));
+        $client->request('GET', $base.'/photo?original=1');
+        self::assertResponseIsSuccessful();
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
+        self::assertFileEquals($path, $client->getResponse()->getFile()->getPathname());
+        $client->request('GET', $base.'/edit');
+        self::assertSelectorNotExists('form[action$="/replace-photo"]');
+        $crop = $client->getCrawler()->selectButton('Zapisz kadr')->form();
+        $client->submit($crop, ['cropLeft' => '9000', 'cropWidth' => '2000']);
+        $client->followRedirect();
+        self::assertSelectorExists('input[name="cropWidth"][value="7500"]');
+        $client->submitForm('Zapisz kadr', ['cropLeft' => '1000', 'cropWidth' => '9000', 'cropHeight' => '5000']);
+        $client->followRedirect();
+        self::assertSelectorExists('input[name="cropLeft"][value="1000"]');
+        self::assertSelectorExists('input[name="confirmedValue"][value="61.000"]');
+        self::assertSelectorTextContains('button[type="button"][data-ocr-value="72.000"]', 'Aktualizuj');
+        self::assertSelectorTextContains('.reading-suggestion', 'Pewność OCR 85%');
+        $client->submit($crop, ['cropLeft' => '0', 'cropWidth' => '10000']);
+        $client->followRedirect();
+        self::assertSelectorExists('input[name="cropWidth"][value="9000"]');
+        $manager->clear();
+        $edited = $manager->find(MeterReading::class, $id);
+        self::assertSame($source->getId(), $edited->getPhoto()->getOriginalPhoto()->getId());
+        self::assertSame([72, 20], array_slice(getimagesize($storage->absolutePath($edited->getPhoto())), 0, 2));
+        self::assertSame('61.000000', $edited->getConfirmedValue());
+        self::assertTrue($edited->wasCorrected());
+        self::assertEquals($confirmed->getConfirmedAt(), $edited->getConfirmedAt());
+        self::assertEquals($confirmed->getMeasuredAt(), $edited->getMeasuredAt());
+        self::assertSame(['width' => 60], $edited->getRecognitionCandidate()->getAttempt()->getRawResult());
+        self::assertSame(3, $manager->getRepository(RecognitionAttempt::class)->count([]));
+        $client->submitForm('Zapisz kadr', ['cropWidth' => '1000']);
+        $client->followRedirect();
+        self::assertSelectorNotExists('[data-ocr-value]');
+        self::assertSelectorTextContains('.reading-review', 'Nie rozpoznano stanu z tego kadru.');
+        self::assertSelectorExists('input[name="confirmedValue"][value="61.000"]');
+        $manager->clear();
+        $manager->find(MeterReading::class, $id)->getSession()->closeComplete();
+        $manager->flush();
+        $client->request('POST', $base.'/edit-photo');
+        self::assertResponseStatusCodeSame(404);
+        $client->request('GET', $base.'/photo?original=1');
+        self::assertResponseStatusCodeSame(404);
+        foreach ($manager->getRepository(MeterPhoto::class)->findAll() as $photo) {
+            $storage->discardUpload($photo);
         }
     }
 

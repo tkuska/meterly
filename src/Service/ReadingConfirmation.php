@@ -31,6 +31,13 @@ final readonly class ReadingConfirmation
             ));
         }
 
+        // Compare the first confirmation with the OCR of the frame under review.
+        if ($reading->canReplacePhoto()) {
+            $suggestion = $this->readings->photoSuggestion($reading);
+            if ($suggestion !== null) {
+                $reading->setRecognitionCandidate($suggestion);
+            }
+        }
         $reading->updateConfirmedReading($this->decimal->normalize($value, 6), $measuredAt, $ownerId);
     }
 }

@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Form\Model;
 
+use App\Entity\MeterPhoto;
+use App\Service\Recognition\RecognitionCrop;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 final class ReadingPhotoFormModel
 {
-    #[Assert\NotNull(message: 'Dodaj zdjęcie licznika.')]
     #[Assert\Image(mimeTypesMessage: 'Plik musi być obrazem.')]
     public ?UploadedFile $photo = null;
 
@@ -21,6 +22,25 @@ final class ReadingPhotoFormModel
     public string $cropWidth = '10000';
 
     public string $cropHeight = '10000';
+
+    public static function forEdit(MeterPhoto $photo): self
+    {
+        $model = new self();
+        // Old upload crops are already baked into the only available source image.
+        if ($photo->hasOriginalCrop()) {
+            $model->cropLeft = (string) $photo->getRecognitionAreaLeft();
+            $model->cropTop = (string) $photo->getRecognitionAreaTop();
+            $model->cropWidth = (string) $photo->getRecognitionAreaWidth();
+            $model->cropHeight = (string) $photo->getRecognitionAreaHeight();
+        }
+
+        return $model;
+    }
+
+    public function crop(): RecognitionCrop
+    {
+        return new RecognitionCrop((int) $this->cropLeft, (int) $this->cropTop, (int) $this->cropWidth, (int) $this->cropHeight);
+    }
 
     #[Assert\Callback]
     public function validateCrop(ExecutionContextInterface $context): void

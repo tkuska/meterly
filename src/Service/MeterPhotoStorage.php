@@ -28,11 +28,14 @@ final class MeterPhotoStorage
         return $this->projectDir.$root.$path;
     }
 
-    public function discardUpload(MeterPhoto $photo): void
+    public function discardUpload(MeterPhoto $photo, bool $includeNewOriginal = false): void
     {
         $path = $this->absolutePath($photo);
         if (is_file($path)) {
             unlink($path);
+        }
+        if ($includeNewOriginal && $photo->getOriginalPhoto() !== null) {
+            $this->discardUpload($photo->getOriginalPhoto());
         }
     }
 
@@ -42,8 +45,7 @@ final class MeterPhotoStorage
         MeterRegister $register,
         ?ReadingSession $session,
         ?RecognitionCrop $recognitionCrop = null,
-    ): MeterPhoto
-    {
+    ): MeterPhoto {
         if (!$recognitionCrop instanceof RecognitionCrop) {
             throw new \InvalidArgumentException('Zaznacz obszar cyfr na zdjęciu.');
         }
@@ -54,53 +56,111 @@ final class MeterPhotoStorage
 
         $path = $uploadedFile->getPathname();
         $imageInfo = @getimagesize($path);
-        if ($imageInfo === false) {
+        if ($imageInfo === false || $imageInfo[0] * $imageInfo[1] > 6000000) {
             throw new \InvalidArgumentException('Plik musi być poprawnym obrazem.');
         }
 
-        $mimeType = $uploadedFile->getMimeType() ?? ($imageInfo['mime'] ?? null);
-        if (!is_string($mimeType) || !str_starts_with($mimeType, 'image/')) {
-            throw new \InvalidArgumentException('Plik musi być obrazem.');
+        $mimeType = $uploadedFile->getMimeType();
+        if (!in_array($mimeType, ['image/jpeg', 'image/png'], true) || $mimeType !== $imageInfo['mime']) {
+            throw new \InvalidArgumentException('Dodaj zdjęcie w formacie JPG lub PNG.');
         }
 
-        $croppedContents = $this->cropToJpeg($path, $recognitionCrop);
-        $sha256 = hash('sha256', $croppedContents);
+        $contents = $uploadedFile->getContent();
+        $source = $this->decode($contents);
+        $full = new RecognitionCrop(0, 0, 10000, 10000);
+        $original = $this->save($ownerId, $register, $session, $full, $contents, $mimeType);
+        if ($recognitionCrop == $full) {
+            return $original;
+        }
+
+        try {
+            return $this->saveEdit($original, $source, $recognitionCrop);
+        } catch (\Throwable $exception) {
+            $this->discardUpload($original);
+            throw $exception;
+        }
+    }
+
+    public function edit(MeterPhoto $current, RecognitionCrop $crop): MeterPhoto
+    {
+        $original = $current->getOriginalPhoto() ?? $current;
+        $path = $this->absolutePath($original);
+        if (!is_file($path) || !is_readable($path)) {
+            throw new \InvalidArgumentException('Nie można odczytać zdjęcia źródłowego.');
+        }
+
+        $contents = file_get_contents($path);
+        if ($contents === false) {
+            throw new \InvalidArgumentException('Nie można odczytać zdjęcia źródłowego.');
+        }
+
+        if ($crop == new RecognitionCrop(0, 0, 10000, 10000)) {
+            return $this->save(
+                $original->getOwnerId(), $original->getRegister(), $original->getSession(),
+                $crop, $contents, $original->getMimeType(), $original,
+            );
+        }
+
+        return $this->saveEdit($original, $this->decode($contents), $crop);
+    }
+
+    private function saveEdit(MeterPhoto $original, \GdImage $source, RecognitionCrop $crop): MeterPhoto
+    {
+        return $this->save(
+            $original->getOwnerId(),
+            $original->getRegister(),
+            $original->getSession(),
+            $crop,
+            $this->cropToJpeg($source, $crop),
+            'image/jpeg',
+            $original,
+        );
+    }
+
+    private function save(
+        string $ownerId,
+        MeterRegister $register,
+        ?ReadingSession $session,
+        RecognitionCrop $crop,
+        string $contents,
+        string $mimeType,
+        ?MeterPhoto $original = null,
+    ): MeterPhoto {
+        $sha256 = hash('sha256', $contents);
         $directory = $this->projectDir.'/var/meter-photos';
 
         if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
             throw new \RuntimeException('Nie udało się utworzyć katalogu na zdjęcia.');
         }
 
-        $filename = sprintf('%s-%s.jpg', $sha256, bin2hex(random_bytes(6)));
+        $filename = sprintf('%s-%s.%s', $sha256, bin2hex(random_bytes(6)), $mimeType === 'image/png' ? 'png' : 'jpg');
         $targetPath = $directory.'/'.$filename;
-        if (file_put_contents($targetPath, $croppedContents) === false) {
-            throw new \RuntimeException('Nie udało się zapisać wycinka zdjęcia.');
-        }
-
-        return new MeterPhoto(
+        $photo = new MeterPhoto(
             $ownerId,
             $register,
             $session,
             'meter-photos/'.$filename,
-            'image/jpeg',
-            strlen($croppedContents),
+            $mimeType,
+            strlen($contents),
             $sha256,
-            $recognitionCrop?->left,
-            $recognitionCrop?->top,
-            $recognitionCrop?->width,
-            $recognitionCrop?->height,
+            $crop->left,
+            $crop->top,
+            $crop->width,
+            $crop->height,
+            $original,
         );
+        if (file_put_contents($targetPath, $contents) !== $photo->getSize()) {
+            $this->discardUpload($photo);
+            throw new \RuntimeException('Nie udało się zapisać wycinka zdjęcia.');
+        }
+
+        return $photo;
     }
 
-    private function cropToJpeg(string $path, RecognitionCrop $crop): string
+    private function decode(string $contents): \GdImage
     {
         if (!function_exists('imagecreatefromstring')) {
             throw new \RuntimeException('Brak rozszerzenia GD wymaganego do przycinania zdjęć.');
-        }
-
-        $contents = file_get_contents($path);
-        if ($contents === false) {
-            throw new \RuntimeException('Nie udało się odczytać pliku obrazu.');
         }
 
         $source = @imagecreatefromstring($contents);
@@ -108,6 +168,11 @@ final class MeterPhotoStorage
             throw new \InvalidArgumentException('Plik musi być poprawnym obrazem.');
         }
 
+        return $source;
+    }
+
+    private function cropToJpeg(\GdImage $source, RecognitionCrop $crop): string
+    {
         $sourceWidth = imagesx($source);
         $sourceHeight = imagesy($source);
         [$left, $top, $width, $height] = $this->cropPixels($crop, $sourceWidth, $sourceHeight);

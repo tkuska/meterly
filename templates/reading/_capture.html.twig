@@ -1,9 +1,10 @@
 {% set file_id = 'reading-photo-' ~ register.id %}
-{{ form_start(photo_form, {attr: {'data-controller': 'capture', 'data-action': 'submit->capture#send pageshow@window->capture#restore', class: 'capture'}}) }}
+{{ form_start(photo_form, {attr: {
+    class: 'capture',
+    'data-controller': 'capture photo-editor',
+    'data-action': 'capture:preparing->photo-editor#hidePreview capture:prepared->photo-editor#open photo-editor:cancel->capture#clear submit->capture#send pageshow@window->capture#restore'
+}}) }}
     {{ form_errors(photo_form) }}
-    {% for field in [photo_form.cropLeft, photo_form.cropTop, photo_form.cropWidth, photo_form.cropHeight] %}
-        {{ form_widget(field, {id: field.vars.name ~ '-' ~ register.id}) }}
-    {% endfor %}
     <div class="capture-buttons">
         {{ form_widget(photo_form.photo, {id: file_id, attr: {
             class: 'visually-hidden capture-file' ~ (photo_form.photo.vars.valid ? '' : ' is-invalid'),
@@ -14,21 +15,9 @@
         <label class="btn btn-outline-secondary" for="gallery-{{ register.id }}"><i class="bi bi-images me-2"></i>Galeria</label>
     </div>
     {{ form_errors(photo_form.photo) }}
-    <label class="capture-toggle">
-        <input type="checkbox" class="form-check-input m-0" data-capture-target="crop">
-        Kadruj przed wysłaniem
-    </label>
-    <p class="small text-secondary mb-2" data-capture-target="hint">Po zrobieniu zdjęcia wyślemy je do odczytu. Obejmij kadrem tylko licznik.</p>
-    <div data-capture-target="preview" hidden>
-        <p class="small text-secondary mb-2">Przeciągnij palcem po zdjęciu, żeby zaznaczyć cyfry, lub wyślij cały kadr.</p>
-        <div class="capture-stage" data-capture-target="stage" data-action="pointerdown->capture#start pointermove->capture#move pointerup->capture#end pointercancel->capture#reset">
-            <img alt="Podgląd zdjęcia licznika" draggable="false" data-capture-target="image">
-            <div class="recognition-editor-overlay" data-capture-target="overlay"></div>
-        </div>
-        <button type="button" class="btn btn-link text-teal d-block mx-auto" data-action="capture#reset">Przywróć cały kadr</button>
-        <button class="btn btn-primary w-100" type="submit">Rozpoznaj odczyt</button>
-    </div>
+    <p class="small text-secondary my-2">Obejmij kadrem tylko licznik. Przed wysłaniem możesz wybrać kadr.</p>
+    {% include 'reading/_photo_editor.html.twig' with {photo_form: photo_form, editor_id: file_id, upload: true, pending: true} only %}
     <p class="capture-status" role="status" data-capture-target="status"></p>
     <noscript><button class="btn btn-primary" type="submit">Rozpoznaj zdjęcie z aparatu</button></noscript>
-{{ form_widget(photo_form._token, {id: 'photo_form-token-' ~ register.id}) }}
+    {{ form_widget(photo_form._token, {id: 'photo_form-token-' ~ register.id}) }}
 {{ form_end(photo_form) }}

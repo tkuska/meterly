@@ -1,10 +1,9 @@
 import { Controller } from '@hotwired/stimulus';
 
 export default class extends Controller {
-    static targets = ['file', 'gallery', 'crop', 'hint', 'preview', 'image', 'stage', 'overlay', 'status'];
+    static targets = ['file', 'gallery', 'status'];
 
     connect() {
-        this.reset();
         this.element.closest('[data-reading-error]')?.scrollIntoView({ block: 'center' });
     }
 
@@ -15,6 +14,12 @@ export default class extends Controller {
     release() {
         if (this.url) URL.revokeObjectURL(this.url);
         this.url = null;
+    }
+
+    clear() {
+        this.release();
+        this.fileTarget.value = '';
+        this.galleryTarget.value = '';
     }
 
     restore(event) {
@@ -29,17 +34,15 @@ export default class extends Controller {
         if (!file || this.sending) return;
 
         this.release();
-        this.reset();
-        this.previewTarget.hidden = true;
-        this.hintTarget.hidden = true;
+        this.dispatch('preparing');
         this.statusTarget.textContent = 'Przygotowuję zdjęcie…';
         const url = this.url = URL.createObjectURL(file);
-        this.imageTarget.src = url;
+        const image = new Image();
+        image.src = url;
         try {
-            await this.imageTarget.decode();
+            await image.decode();
             if (url !== this.url) return;
-            // Drawing the decoded photo applies phone orientation before GD crops it.
-            const image = this.imageTarget;
+            // Drawing the decoded photo applies the phone's EXIF orientation.
             const ratio = Math.min(1, 2000 / Math.max(image.naturalWidth, image.naturalHeight));
             const canvas = document.createElement('canvas');
             canvas.width = Math.round(image.naturalWidth * ratio);
@@ -56,24 +59,17 @@ export default class extends Controller {
             this.fileTarget.files = upload.files;
             this.galleryTarget.value = '';
             this.statusTarget.textContent = '';
-            if (this.cropTarget.checked || event.target === this.galleryTarget) {
-                this.previewTarget.hidden = false;
-                this.previewTarget.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-            } else {
-                this.element.requestSubmit();
-            }
+            this.release();
+            this.dispatch('prepared', { detail: { image: canvas } });
         } catch {
             if (url !== this.url) return;
-            this.release();
-            this.fileTarget.value = '';
-            this.galleryTarget.value = '';
+            this.clear();
             this.statusTarget.textContent = 'Nie udało się przygotować zdjęcia. Spróbuj pliku JPG lub wpisz stan ręcznie.';
         }
     }
 
     async encode(canvas) {
-        // GD encodes the final crop as JPEG. Preserve small digits losslessly
-        // when possible and stay below PHP's default 2 MiB upload limit.
+        // Preserve small digits losslessly when possible within PHP's default 2 MiB limit.
         const encode = (type, quality) => new Promise(resolve => canvas.toBlob(resolve, type, quality));
         const limit = 2 * 1024 * 1024;
         if (canvas.width * canvas.height <= 1000000) {
@@ -88,7 +84,7 @@ export default class extends Controller {
     }
 
     send(event) {
-        if (this.sending) {
+        if (this.sending || this.url) {
             event.preventDefault();
             return;
         }
@@ -96,47 +92,5 @@ export default class extends Controller {
         this.element.setAttribute('aria-busy', 'true');
         this.statusTarget.textContent = 'Rozpoznaję odczyt…';
         this.statusTarget.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    }
-
-    point(event) {
-        const bounds = this.imageTarget.getBoundingClientRect();
-        const coord = fraction => Math.min(10000, Math.max(0, Math.round(fraction * 10000)));
-        return [coord((event.clientX - bounds.left) / bounds.width), coord((event.clientY - bounds.top) / bounds.height)];
-    }
-
-    start(event) {
-        if (!event.isPrimary || event.button !== 0) return;
-        this.stageTarget.setPointerCapture(event.pointerId);
-        this.anchor = this.point(event);
-    }
-
-    move(event) {
-        if (!this.anchor || !event.isPrimary) return;
-        const [x, y] = this.point(event);
-        const [ax, ay] = this.anchor;
-        const width = Math.abs(x - ax);
-        const height = Math.abs(y - ay);
-        if (width < 100 || height < 100) return;
-        this.setRect(Math.min(x, ax), Math.min(y, ay), width, height);
-    }
-
-    end(event) {
-        this.move(event);
-        this.anchor = null;
-    }
-
-    reset() {
-        this.anchor = null;
-        this.setRect(0, 0, 10000, 10000);
-    }
-
-    setRect(left, top, width, height) {
-        const rect = { left, top, width, height };
-        for (const field of this.element.querySelectorAll('[data-photo-crop-input]')) {
-            const key = field.dataset.photoCropInput;
-            field.value = rect[key];
-            this.overlayTarget.style[key] = rect[key] / 100 + '%';
-        }
-        this.overlayTarget.classList.toggle('is-visible', width !== 10000 || height !== 10000);
     }
 }

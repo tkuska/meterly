@@ -13,32 +13,55 @@
             <p class="text-secondary small mb-0">{{ register.name }}{% if register.meter.serialNumber %} · Nr {{ register.meter.serialNumber }}{% endif %}</p>
         </div>
         {% if reading.photo %}
-            <a class="btn btn-light text-teal" href="{{ path('app_reading_photo', {id: reading.id}) }}" target="_blank" rel="noopener" aria-label="Powiększ zdjęcie"><i class="bi bi-zoom-in"></i></a>
+            <a class="btn btn-light text-teal" href="{{ path('app_reading_photo', {id: reading.id, v: reading.photo.id}) }}" target="_blank" rel="noopener" aria-label="Powiększ zdjęcie"><i class="bi bi-zoom-in"></i></a>
         {% endif %}
     </header>
     <section class="card border-0 shadow-sm p-3 p-sm-4">
-        {% if reading.photo %}
+        {% if reading.photo and not photo_edit_form %}
             <a class="reading-image" href="{{ path('app_reading_photo', {id: reading.id}) }}" target="_blank" rel="noopener" aria-label="Powiększ zdjęcie">
                 <img src="{{ path('app_reading_photo', {id: reading.id}) }}" alt="Zdjęcie licznika">
             </a>
         {% endif %}
-        {% if replacement_form %}
-            <details class="reading-replace">
-                <summary class="btn btn-outline-secondary w-100">
-                    <i class="bi bi-camera me-2" aria-hidden="true"></i>Zmień zdjęcie
-                    <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
-                </summary>
-                {% include 'reading/_capture.html.twig' with {register: register, photo_form: replacement_form} only %}
-            </details>
+        {% if photo_edit_form %}
+            <div class="reading-photo-actions">
+                {{ form_start(photo_edit_form, {attr: {
+                    'data-controller': 'photo-editor',
+                    'data-photo-id': reading.photo.id,
+                    'data-photo-editor-restore-value': reading.photo.canRestoreOriginal ? 'true' : 'false',
+                    'data-action': 'submit->photo-editor#save'
+                }}) }}
+                    {% include 'reading/_photo_editor.html.twig' with {
+                        photo_form: photo_edit_form, editor_id: 'photo-edit-' ~ reading.id, upload: false, pending: pending,
+                        source: path('app_reading_photo', reading.photo.originalPhoto ? {id: reading.id, original: 1} : {id: reading.id})
+                    } only %}
+                    {{ form_widget(photo_edit_form._token, {id: 'photo-edit-token'}) }}
+                {{ form_end(photo_edit_form) }}
+                {% if replacement_form %}
+                    <details class="reading-replace">
+                        <summary class="btn btn-outline-secondary w-100">
+                            <i class="bi bi-camera me-1" aria-hidden="true"></i>Zmień zdjęcie
+                            <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
+                        </summary>
+                        {% include 'reading/_capture.html.twig' with {register: register, photo_form: replacement_form} only %}
+                    </details>
+                {% endif %}
+            </div>
         {% endif %}
-        {{ form_start(form) }}
+        {{ form_start(form, {attr: {'data-controller': 'reading-suggestion', 'data-action': 'input->reading-suggestion#refresh'}}) }}
             {{ form_errors(form) }}
-            {% if reading.recognizedValue is not null %}
-                <p class="small mb-2 text-secondary">Rozpoznano <strong class="text-teal">{{ reading.recognizedValue|format_decimal(register.scale) }} {{ register.unit.value }}</strong>
-                    {% if reading.recognizedConfidence is not null %} · Pewność OCR {{ (reading.recognizedConfidence * 100)|round }}%{% endif %}
-                </p>
+            {% if suggestion %}
+                {% set value = suggestion.normalizedValue|format_decimal(register.scale) %}
+                <div class="reading-suggestion small mb-2" role="status">
+                    <span>Rozpoznano <strong>{{ value }} {{ register.unit.value }}</strong>
+                        {% if suggestion.confidence is not null %}<small class="d-block text-secondary">Pewność OCR {{ (suggestion.confidence * 100)|round }}%</small>{% endif %}
+                    </span>
+                    <button type="button" class="btn btn-link text-teal fw-semibold" data-ocr-value="{{ value }}"
+                            data-reading-suggestion-target="update" data-action="reading-suggestion#apply" hidden>Aktualizuj</button>
+                </div>
+            {% elseif photo_edit_form %}
+                <p class="small mb-2 text-secondary" role="status">Nie rozpoznano stanu z tego kadru.</p>
             {% endif %}
-            {{ form_label(form.confirmedValue, pending ? (reading.recognizedValue is null ? 'Wpisz stan ze zdjęcia' : 'Sprawdź lub popraw stan') : 'Stan licznika', {label_attr: {class: 'form-label fw-bold'}}) }}
+            {{ form_label(form.confirmedValue, pending ? (suggestion is null ? 'Wpisz stan ze zdjęcia' : 'Sprawdź lub popraw stan') : 'Stan licznika', {label_attr: {class: 'form-label fw-bold'}}) }}
             {% include 'reading/_value.html.twig' with {
                 field: form.confirmedValue, input_id: form.confirmedValue.vars.id, unit: register.unit.value, large: true
             } only %}

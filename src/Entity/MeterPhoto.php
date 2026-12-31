@@ -12,6 +12,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'meter_photo')]
 #[ORM\Index(name: 'idx_meter_photo_owner', columns: ['owner_id'])]
 #[ORM\Index(name: 'idx_meter_photo_register', columns: ['register_id'])]
+#[ORM\Index(name: 'idx_meter_photo_original', columns: ['original_photo_id'])]
 final class MeterPhoto
 {
     #[ORM\Id]
@@ -57,6 +58,13 @@ final class MeterPhoto
     #[ORM\Column(nullable: true)]
     private ?int $recognitionAreaHeight = null;
 
+    #[ORM\ManyToOne(targetEntity: self::class, cascade: ['persist'])]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?self $originalPhoto;
+
+    #[ORM\Column(options: ['default' => 0])]
+    private int $rotation = 0;
+
     /**
      * @var Collection<int, RecognitionAttempt>
      */
@@ -75,7 +83,14 @@ final class MeterPhoto
         ?int $recognitionAreaTop = null,
         ?int $recognitionAreaWidth = null,
         ?int $recognitionAreaHeight = null,
+        ?self $originalPhoto = null,
     ) {
+        if ($originalPhoto !== null && ($originalPhoto->getOriginalPhoto() !== null
+            || $originalPhoto->getOwnerId() !== $ownerId || $originalPhoto->getRegister() !== $register
+            || $originalPhoto->getSession() !== $session)) {
+            throw new \DomainException('Nieprawidłowe zdjęcie źródłowe.');
+        }
+
         $this->ownerId = $ownerId;
         $this->register = $register;
         $this->session = $session;
@@ -87,6 +102,7 @@ final class MeterPhoto
         $this->recognitionAreaTop = $recognitionAreaTop;
         $this->recognitionAreaWidth = $recognitionAreaWidth;
         $this->recognitionAreaHeight = $recognitionAreaHeight;
+        $this->originalPhoto = $originalPhoto;
         $this->uploadedAt = new \DateTimeImmutable();
         $this->recognitionAttempts = new ArrayCollection();
     }
@@ -154,6 +170,22 @@ final class MeterPhoto
     public function getRecognitionAreaHeight(): ?int
     {
         return $this->recognitionAreaHeight;
+    }
+
+    public function getOriginalPhoto(): ?self
+    {
+        return $this->originalPhoto;
+    }
+
+    public function canRestoreOriginal(): bool
+    {
+        return $this->originalPhoto !== null && $this->sha256 !== $this->originalPhoto->getSha256();
+    }
+
+    public function hasOriginalCrop(): bool
+    {
+        // Old rotated versions used a different coordinate system.
+        return $this->originalPhoto !== null && $this->rotation === 0 && $this->hasRecognitionArea();
     }
 
     public function hasRecognitionArea(): bool
